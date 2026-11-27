@@ -967,7 +967,6 @@ describe('Account Posts View', () => {
                 const posts = getValue(result).results;
                 expect(posts.map((post) => post.inReplyTo)).toEqual([
                     { id: parentUrl, type: null, author: null },
-                    null,
                 ]);
                 expect(lookupObject).not.toHaveBeenCalledWith(
                     new URL(parentUrl),

@@ -312,13 +312,13 @@ describe('AccountPostsView', () => {
         });
 
         describe('inReplyTo', () => {
-            async function getOutbox(subject: Account) {
+            async function getOutbox(subject: Account, onlyReplies = true) {
                 const result = await viewer.getPostsFromOutbox(
                     subject,
                     contextAccount.id,
                     10,
                     null,
-                    true,
+                    onlyReplies,
                 );
                 expect(isError(result)).toBe(false);
                 return getValue(result as [null, AccountPosts]).results;
@@ -330,7 +330,7 @@ describe('AccountPostsView', () => {
                 const parent = await fixtureManager.createPost(parentAuthor);
                 const reply = await fixtureManager.createReply(account, parent);
 
-                const [parentAsListed] = await getOutbox(parentAuthor);
+                const [parentAsListed] = await getOutbox(parentAuthor, false);
                 const results = await getOutbox(account);
 
                 expect(results).toHaveLength(1);
@@ -353,10 +353,9 @@ describe('AccountPostsView', () => {
                 const parent = await fixtureManager.createPost(account);
                 await fixtureManager.createReply(account, parent);
 
-                const results = await getOutbox(account);
+                const [reply] = await getOutbox(account);
+                const [original] = await getOutbox(account, false);
 
-                expect(results).toHaveLength(2);
-                const [reply, original] = results;
                 expect(reply.inReplyTo).toMatchObject({
                     id: parent.apId.href,
                     author: { handle: reply.author.handle },
@@ -369,7 +368,7 @@ describe('AccountPostsView', () => {
             it('returns null for posts that are not replies', async () => {
                 await fixtureManager.createPost(account);
 
-                const results = await getOutbox(account);
+                const results = await getOutbox(account, false);
 
                 expect(results).toHaveLength(1);
                 expect(results[0].inReplyTo).toBeNull();
