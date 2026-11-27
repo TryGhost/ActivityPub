@@ -35,6 +35,7 @@ This ActivityPub service uses a variety of environment variables to configure it
 - `RELAY_INBOXES` - Comma separated inbox URLs of relays that sites can send their public posts to, like the [tags.pub](https://tags.pub) relay
   - Each site turns this on under "Relay sharing" in its social web preferences; it's off by default
   - Covers the creation, update and deletion of public posts, but not replies
+  - Deletions of posts sent to relays are still sent after a site turns relay sharing off; updates aren't
   - Example: `https://tags.pub/user/_____relay_____/inbox`
   - If not set, posts are only sent to followers and the preference isn't shown
 

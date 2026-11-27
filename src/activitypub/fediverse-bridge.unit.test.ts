@@ -10,12 +10,49 @@ import { AccountBlockedEvent, AccountUpdatedEvent } from '@/account/events';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { FediverseBridge } from '@/activitypub/fediverse-bridge';
 import type { FedifyContext } from '@/app';
+import type { KnexRelaySharingRepository } from '@/integration/relay-sharing.repository.knex';
+import { RelaySharingService } from '@/integration/relay-sharing.service';
 import { Audience, Post, PostType } from '@/post/post.entity';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostCreatedEvent } from '@/post/post-created.event';
 import { PostDeletedEvent } from '@/post/post-deleted.event';
 import { PostUpdatedEvent } from '@/post/post-updated.event';
 import { mockGetObjectUri } from '@/test/fedify-context-test-helpers';
+
+// Keeps relay sharing in memory, like the database would
+class InMemoryRelaySharingRepository {
+    readonly accountIds = new Set<number>();
+    readonly postIds = new Set<number>();
+
+    async isEnabled(accountId: number) {
+        return this.accountIds.has(accountId);
+    }
+
+    async enable(accountId: number) {
+        this.accountIds.add(accountId);
+    }
+
+    async disable(accountId: number) {
+        this.accountIds.delete(accountId);
+    }
+
+    async isPostShared(postId: number) {
+        return this.postIds.has(postId);
+    }
+
+    async addSharedPost(postId: number) {
+        this.postIds.add(postId);
+    }
+}
+
+const createRelaySharingService = (
+    relayInboxes: URL[],
+    repository = new InMemoryRelaySharingRepository(),
+) =>
+    new RelaySharingService(
+        repository as unknown as KnexRelaySharingRepository,
+        relayInboxes,
+    );
 
 const nextTick = () => new Promise((resolve) => process.nextTick(resolve));
 
@@ -39,7 +76,6 @@ describe('FediverseBridge', () => {
         events = new EventEmitter();
         accountService = {
             getAccountById: vi.fn(),
-            isRelaySharingEnabled: vi.fn().mockResolvedValue(true),
         } as unknown as AccountService;
         postRepository = {
             getById: vi.fn(),
@@ -67,7 +103,7 @@ describe('FediverseBridge', () => {
             fedifyContextFactory,
             accountService,
             postRepository,
-            [],
+            createRelaySharingService([]),
         );
     });
 
@@ -170,7 +206,7 @@ describe('FediverseBridge', () => {
             fedifyContextFactory,
             accountService,
             postRepository,
-            [],
+            createRelaySharingService([]),
         );
         await bridge.init();
 
@@ -255,7 +291,7 @@ describe('FediverseBridge', () => {
             fedifyContextFactory,
             accountService,
             postRepository,
-            [],
+            createRelaySharingService([]),
         );
         await bridge.init();
 
@@ -302,7 +338,7 @@ describe('FediverseBridge', () => {
             fedifyContextFactory,
             accountService,
             postRepository,
-            [],
+            createRelaySharingService([]),
         );
         await bridge.init();
 
@@ -346,7 +382,7 @@ describe('FediverseBridge', () => {
             fedifyContextFactory,
             accountService,
             postRepository,
-            [],
+            createRelaySharingService([]),
         );
         await bridge.init();
 
@@ -699,6 +735,7 @@ describe('FediverseBridge', () => {
 
     describe('relays', () => {
         const relayInbox = new URL('https://relay.example/inbox');
+        let relaySharing: InMemoryRelaySharingRepository;
 
         // Run the bridge's handlers for the event, and wait for them to finish
         const handle = async (name: string, event: unknown) => {
@@ -753,12 +790,14 @@ describe('FediverseBridge', () => {
 
         beforeEach(async () => {
             events = new EventEmitter();
+            relaySharing = new InMemoryRelaySharingRepository();
+            relaySharing.accountIds.add(123);
             bridge = new FediverseBridge(
                 events,
                 fedifyContextFactory,
                 accountService,
                 postRepository,
-                [relayInbox],
+                createRelaySharingService([relayInbox], relaySharing),
             );
 
             await bridge.init();
@@ -789,20 +828,51 @@ describe('FediverseBridge', () => {
             const sendActivity = vi.spyOn(context, 'sendActivity');
             const post = getPost(Audience.Public, null);
 
-            vi.mocked(accountService.isRelaySharingEnabled).mockResolvedValue(
-                false,
-            );
+            relaySharing.accountIds.clear();
             vi.mocked(postRepository.getById).mockResolvedValue(post);
 
             await handle(PostCreatedEvent.getName(), new PostCreatedEvent(456));
             await handle(PostUpdatedEvent.getName(), new PostUpdatedEvent(456));
             await handlePostDeleted(post);
 
-            expect(accountService.isRelaySharingEnabled).toHaveBeenCalledWith(
-                123,
-            );
             expect(sendActivity.mock.calls.map((call) => call[1])).toEqual([
                 'followers',
+                'followers',
+                'followers',
+            ]);
+        });
+
+        it('should send the deletion but not updates of posts shared before turning relay sharing off', async () => {
+            const sendActivity = vi.spyOn(context, 'sendActivity');
+            const post = getPost(Audience.Public, null);
+
+            vi.mocked(postRepository.getById).mockResolvedValue(post);
+
+            await handle(PostCreatedEvent.getName(), new PostCreatedEvent(456));
+            relaySharing.accountIds.clear();
+            await handle(PostUpdatedEvent.getName(), new PostUpdatedEvent(456));
+            await handlePostDeleted(post);
+
+            expect(sendActivity.mock.calls.map((call) => call[1])).toEqual([
+                'followers',
+                [{ id: relayInbox, inboxId: relayInbox }],
+                'followers',
+                'followers',
+                [{ id: relayInbox, inboxId: relayInbox }],
+            ]);
+            expect(sendActivity.mock.calls[4][2]).toBeInstanceOf(Delete);
+        });
+
+        it('should not send updates or the deletion of posts created before turning relay sharing on', async () => {
+            const sendActivity = vi.spyOn(context, 'sendActivity');
+            const post = getPost(Audience.Public, null);
+
+            vi.mocked(postRepository.getById).mockResolvedValue(post);
+
+            await handle(PostUpdatedEvent.getName(), new PostUpdatedEvent(456));
+            await handlePostDeleted(post);
+
+            expect(sendActivity.mock.calls.map((call) => call[1])).toEqual([
                 'followers',
                 'followers',
             ]);
@@ -842,6 +912,7 @@ describe('FediverseBridge', () => {
             const sendActivity = vi.spyOn(context, 'sendActivity');
             const post = getPost(Audience.Public, null);
 
+            relaySharing.postIds.add(456);
             vi.mocked(postRepository.getById).mockResolvedValue(post);
 
             await handlePostDeleted(post);

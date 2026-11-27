@@ -84,6 +84,8 @@ import { HostDataContextLoader } from '@/http/host-data-context-loader';
 import { BlueskyService } from '@/integration/bluesky.service';
 import { BlueskyApiClient } from '@/integration/bluesky-api.client';
 import { BlueskyEventService } from '@/integration/bluesky-event.service';
+import { KnexRelaySharingRepository } from '@/integration/relay-sharing.repository.knex';
+import { RelaySharingService } from '@/integration/relay-sharing.service';
 import { KnexKvStore } from '@/knex.kvstore';
 import { ModerationService } from '@/moderation/moderation.service';
 import { GCloudPubSubPushMessageQueue } from '@/mq/gcloud-pubsub-push/mq';
@@ -409,6 +411,14 @@ export function registerDependencies(
                 .filter((inbox) => inbox !== '')
                 .map((inbox) => new URL(inbox)),
         ),
+    );
+    container.register(
+        'relaySharingRepository',
+        asClass(KnexRelaySharingRepository).singleton(),
+    );
+    container.register(
+        'relaySharingService',
+        asClass(RelaySharingService).singleton(),
     );
     container.register('fediverseBridge', asClass(FediverseBridge).singleton());
 

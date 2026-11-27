@@ -1,4 +1,4 @@
-import { Given, Then } from '@cucumber/cucumber';
+import { Given, Then, When } from '@cucumber/cucumber';
 
 import assert from 'node:assert';
 
@@ -21,6 +21,17 @@ Given('relay sharing is turned on', async () => {
 
     const response = await fetchActivityPub(
         'https://self.test/.ghost/activitypub/v2/actions/relay/enable',
+        {
+            method: 'POST',
+        },
+    );
+
+    assert.equal(response.status, 204);
+});
+
+When('relay sharing is turned off', async () => {
+    const response = await fetchActivityPub(
+        'https://self.test/.ghost/activitypub/v2/actions/relay/disable',
         {
             method: 'POST',
         },

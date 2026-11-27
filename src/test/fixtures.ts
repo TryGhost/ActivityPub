@@ -279,6 +279,7 @@ export class FixtureManager {
             this.db('mentions').truncate(),
             this.db('bluesky_integration_account_handles').truncate(),
             this.db('relay_sharing_accounts').truncate(),
+            this.db('relay_shared_posts').truncate(),
             this.db('account_topics').truncate(),
             this.db('topics').truncate(),
         ]);
