@@ -1089,7 +1089,7 @@ export class AccountService {
             url: string | null;
             customFields: Record<string, string> | null;
         },
-    ): Promise<Result<true, 'account-not-found'>> {
+    ): Promise<Result<true, 'account-not-found' | 'account-is-internal'>> {
         const profileData = {
             name: data.name,
             bio: data.bio,
@@ -1108,17 +1108,19 @@ export class AccountService {
             return error('account-not-found');
         }
 
+        // An internal account's profile is owned by its site, so it must not
+        // be writable from an actor document received over federation
+        if (account.isInternal) {
+            return error('account-is-internal');
+        }
+
         const usernameChanged =
             account.username.toLowerCase() !== data.username.toLowerCase();
 
         // Clear any stored custom host before the username write so we never
         // briefly hold (or unique-constrain) an unverified @newuser@oldhost.
         let accountForUpdate = account;
-        if (
-            usernameChanged &&
-            !account.isInternal &&
-            account.webfingerHost !== null
-        ) {
+        if (usernameChanged && account.webfingerHost !== null) {
             await this.accountRepository.updateWebfingerHost(account.id, null);
             accountForUpdate = account.setWebfingerHost(null);
         }

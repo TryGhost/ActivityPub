@@ -254,6 +254,49 @@ export function sanitizeHtml(content: string): string {
     });
 }
 
+export function sanitizeProfileHtml(content: string): string {
+    if (!content) {
+        return content;
+    }
+
+    return doSanitizeHtml(content, {
+        allowedTags: [
+            'a',
+            'b',
+            'blockquote',
+            'br',
+            'code',
+            'del',
+            'em',
+            'i',
+            'li',
+            'ol',
+            'p',
+            'pre',
+            's',
+            'span',
+            'strong',
+            'u',
+            'ul',
+        ],
+        allowedAttributes: {
+            a: ['href', 'rel', 'target'],
+        },
+        allowedClasses: {
+            a: ['mention', 'hashtag', 'u-url'],
+            span: ['invisible', 'ellipsis', 'h-card'],
+        },
+        allowedSchemes: ['http', 'https', 'mailto'],
+        allowProtocolRelative: false,
+        transformTags: {
+            a: doSanitizeHtml.simpleTransform('a', {
+                rel: 'nofollow noopener noreferrer',
+                target: '_blank',
+            }),
+        },
+    });
+}
+
 export function normalizePlainText(content: string): string {
     if (!content) {
         return content;
