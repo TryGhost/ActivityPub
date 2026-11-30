@@ -206,8 +206,8 @@ importers:
         specifier: 0.5.1
         version: 0.5.1
       '@logtape/logtape':
-        specifier: 2.4.2
-        version: 2.4.2
+        specifier: 2.4.3
+        version: 2.4.3
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -1244,8 +1244,8 @@ packages:
   '@logtape/logtape@1.3.11':
     resolution: {integrity: sha512-mxkQOyySbjNGweavPudypBf0qZJxLOTXl2NAXYnsZF/ds5dQpTLA7YMSJbc8uFWlTkG+YjAnVL8tQWivIVPOJg==}
 
-  '@logtape/logtape@2.4.2':
-    resolution: {integrity: sha512-YJyC1gEMgWmTqJTRtKkjgasEbi8/0gP7Dj8n6bL46gQIAhpTY8uXJ+1QYMOgF5asotlGMvy3G7ejXUe45Yd1MQ==}
+  '@logtape/logtape@2.4.3':
+    resolution: {integrity: sha512-EkXZ9QjKT3yTeA3HN3eCNlMJ0heTx3+WIC1RUAH68qvkqIZRwIbRSBzM7vBXSjtf4qSON9h0j9X1gvQeIywr+w==}
 
   '@mswjs/interceptors@0.45.12':
     resolution: {integrity: sha512-LLttQ/SSmseGFD/sNiHv9q34hd4gmPLN9uQdIIsU/V/o2AgTJm3dWoKHA4KTj0BzAans6CoEmpHYmp80yp69VA==}
@@ -4121,8 +4121,8 @@ snapshots:
       '@inquirer/prompts': 7.10.1(@types/node@26.6.6)
       '@jimp/core': 1.7.0(supports-color@11.0.0)
       '@jimp/wasm-webp': 1.7.0
-      '@logtape/file': 2.4.2(@logtape/logtape@2.4.2)
-      '@logtape/logtape': 2.4.2
+      '@logtape/file': 2.4.2(@logtape/logtape@2.4.3)
+      '@logtape/logtape': 2.4.3
       '@optique/config': 1.4.0(@standard-schema/spec@1.1.0)
       '@optique/core': 1.4.0
       '@optique/discover': 1.4.0
@@ -4161,7 +4161,7 @@ snapshots:
       '@fedify/vocab': 2.4.6
       '@fedify/vocab-runtime': 2.4.6
       '@fedify/webfinger': 2.4.6
-      '@logtape/logtape': 2.4.2
+      '@logtape/logtape': 2.4.3
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/core': 2.12.1(@opentelemetry/api@1.9.1)
       '@opentelemetry/sdk-metrics': 2.7.1(@opentelemetry/api@1.9.1)
@@ -4187,7 +4187,7 @@ snapshots:
       '@david/dax': dax@0.46.1
       '@fxts/core': 1.28.0
       '@inquirer/prompts': 7.10.1(@types/node@26.6.6)
-      '@logtape/logtape': 2.4.2
+      '@logtape/logtape': 2.4.3
       '@optique/core': 1.4.0
       '@optique/run': 1.4.0
       chalk: 5.6.2
@@ -4200,7 +4200,7 @@ snapshots:
   '@fedify/redis@2.4.6(@fedify/fedify@2.4.6)(ioredis@5.11.1(supports-color@11.0.0))':
     dependencies:
       '@fedify/fedify': 2.4.6
-      '@logtape/logtape': 2.4.2
+      '@logtape/logtape': 2.4.3
       ioredis: 5.11.1(supports-color@11.0.0)
       temporal-polyfill: 1.0.8
 
@@ -4208,13 +4208,13 @@ snapshots:
     dependencies:
       '@fedify/fedify': 2.4.6
       '@fedify/vocab': 2.4.6
-      '@logtape/logtape': 2.4.2
+      '@logtape/logtape': 2.4.3
       temporal-polyfill: 1.0.8
 
   '@fedify/sqlite@2.4.6(@fedify/fedify@2.4.6)':
     dependencies:
       '@fedify/fedify': 2.4.6
-      '@logtape/logtape': 2.4.2
+      '@logtape/logtape': 2.4.3
       es-toolkit: 1.53.2
       temporal-polyfill: 1.0.8
 
@@ -4223,7 +4223,7 @@ snapshots:
   '@fedify/vocab-runtime@2.4.6':
     dependencies:
       '@js-temporal/polyfill': 0.5.1
-      '@logtape/logtape': 2.4.2
+      '@logtape/logtape': 2.4.3
       '@multiformats/base-x': 4.0.1
       '@opentelemetry/api': 1.9.1
       asn1js: 3.1.0
@@ -4244,7 +4244,7 @@ snapshots:
       '@fedify/vocab-runtime': 2.4.6
       '@fedify/vocab-tools': 2.4.6
       '@fedify/webfinger': 2.4.6
-      '@logtape/logtape': 2.4.2
+      '@logtape/logtape': 2.4.3
       '@multiformats/base-x': 4.0.1
       '@opentelemetry/api': 1.9.1
       asn1js: 3.1.0
@@ -4256,7 +4256,7 @@ snapshots:
   '@fedify/webfinger@2.4.6':
     dependencies:
       '@fedify/vocab-runtime': 2.4.6
-      '@logtape/logtape': 2.4.2
+      '@logtape/logtape': 2.4.3
       '@opentelemetry/api': 1.9.1
       es-toolkit: 1.46.1
 
@@ -4868,13 +4868,13 @@ snapshots:
     dependencies:
       wasm-feature-detect: 1.10.1
 
-  '@logtape/file@2.4.2(@logtape/logtape@2.4.2)':
+  '@logtape/file@2.4.2(@logtape/logtape@2.4.3)':
     dependencies:
-      '@logtape/logtape': 2.4.2
+      '@logtape/logtape': 2.4.3
 
   '@logtape/logtape@1.3.11': {}
 
-  '@logtape/logtape@2.4.2': {}
+  '@logtape/logtape@2.4.3': {}
 
   '@mswjs/interceptors@0.45.12(supports-color@11.0.0)':
     dependencies:
