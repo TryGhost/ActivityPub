@@ -34,14 +34,21 @@ vi.mock('@/helpers/html', () => ({
     normalizePlainText: vi.fn((content: string) => content),
 }));
 
-vi.mock('@/post/content', () => ({
-    ContentPreparer: {
-        updateMentions: vi.fn(
-            (content: string) => `${content} [mentions updated]`,
-        ),
-        regenerateContentWarning: vi.fn((html: string) => html),
-    },
-}));
+vi.mock('@/post/content', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/post/content')>();
+
+    return {
+        ContentPreparer: {
+            updateMentions: vi.fn(
+                (content: string) => `${content} [mentions updated]`,
+            ),
+            regenerateContentWarning: vi.fn((html: string) => html),
+            regenerateExcerpt: vi.fn((html: string) =>
+                actual.ContentPreparer.regenerateExcerpt(html),
+            ),
+        },
+    };
+});
 
 describe('Account Posts View', () => {
     let view: AccountPostsView;
@@ -78,6 +85,7 @@ describe('Account Posts View', () => {
                     image: 'https://example.com/image.jpg',
                     published: '2024-03-20T12:00:00Z',
                     liked: true,
+                    likeCount: 7,
                     replyCount: 5,
                     attachment: [],
                     authored: true,
@@ -115,7 +123,7 @@ describe('Account Posts View', () => {
                 url: 'https://example.com/posts/123',
                 featureImageUrl: 'https://example.com/image.jpg',
                 publishedAt: new Date('2024-03-20T12:00:00Z'),
-                likeCount: 0,
+                likeCount: 7,
                 likedByMe: true,
                 replyCount: 5,
                 readingTimeMinutes: 0,
@@ -305,6 +313,132 @@ describe('Account Posts View', () => {
                 sensitive: true,
                 summary: null,
                 contentWarning: 'Sensitive topic',
+            });
+        });
+        it('should map the HTML summary of a remote post to plain text', () => {
+            const activity = {
+                type: 'Create',
+                object: {
+                    id: 'https://write.as/api/posts/o4ft5n5dic3alawl',
+                    type: 'Article',
+                    name: 'Coming soon: Read.as for Android',
+                    summary:
+                        '<p>I&#39;ve been working on some Android apps <a href="https://example.com" rel="nofollow ugc">for WriteFreely</a> lately.</p>\n\n<p> [...]</p>',
+                    content: '<p>Full content</p>',
+                    url: 'https://write.as/matt/coming-soon-read-as-for-android',
+                    published: '2024-03-20T12:00:00Z',
+                    attachment: [],
+                    attributedTo: {
+                        id: 'https://write.as/api/collections/matt',
+                        name: 'Matt',
+                        preferredUsername: 'matt',
+                    },
+                },
+                actor: {
+                    id: 'https://write.as/api/collections/matt',
+                    name: 'Matt',
+                    preferredUsername: 'matt',
+                },
+            };
+
+            const result = view.mapActivityToPostDTO(activity);
+
+            expect(result.summary).toMatch(
+                /^I've been working on some Android apps for WriteFreely lately\.\s+\[\.\.\.\]$/,
+            );
+            expect(result.contentWarning).toBeNull();
+        });
+
+        describe('remote summaries and previews', () => {
+            const mapRemoteArticle = (object: Record<string, unknown>) =>
+                view.mapActivityToPostDTO({
+                    type: 'Create',
+                    object: {
+                        id: 'https://example.com/posts/123',
+                        type: 'Article',
+                        name: 'Test Article',
+                        content: '<p>Full content</p>',
+                        url: 'https://example.com/posts/123',
+                        published: '2024-03-20T12:00:00Z',
+                        attachment: [],
+                        attributedTo: {
+                            id: 'https://example.com/users/1',
+                            name: 'Test User',
+                            preferredUsername: 'testuser',
+                        },
+                        ...object,
+                    },
+                    actor: {
+                        id: 'https://example.com/users/1',
+                        name: 'Test User',
+                        preferredUsername: 'testuser',
+                    },
+                });
+
+            it('should use the first value of a summary with several values', () => {
+                const result = mapRemoteArticle({
+                    summary: ['<p>First summary</p>', '<p>Second summary</p>'],
+                });
+
+                expect(result.summary).toBe('First summary');
+            });
+
+            it('should use the first value of a content warning with several values', () => {
+                const result = mapRemoteArticle({
+                    sensitive: true,
+                    summary: ['First warning', 'Second warning'],
+                });
+
+                expect(result.summary).toBeNull();
+                expect(result.contentWarning).toBe('First warning');
+            });
+
+            it('should map a summary that is not a string to null', () => {
+                const result = mapRemoteArticle({
+                    summary: { '@value': '<p>Summary</p>', '@language': 'en' },
+                });
+
+                expect(result.summary).toBeNull();
+            });
+
+            it('should map a summary without any text to null', () => {
+                const result = mapRemoteArticle({
+                    summary: '<p><img src="https://example.com/image.jpg"></p>',
+                });
+
+                expect(result.summary).toBeNull();
+            });
+
+            it('should map the HTML preview of a remote post to a plain text excerpt', () => {
+                const result = mapRemoteArticle({
+                    preview: {
+                        type: 'Note',
+                        content:
+                            '<p>Tom &amp; Jerry <a href="https://example.com">return</a></p>',
+                    },
+                });
+
+                expect(result.excerpt).toBe('Tom & Jerry return');
+            });
+
+            it('should use the first value of a preview with several values', () => {
+                const result = mapRemoteArticle({
+                    preview: {
+                        type: 'Note',
+                        content: [
+                            '<p>First preview</p>',
+                            '<p>Second preview</p>',
+                        ],
+                    },
+                });
+
+                expect(result.excerpt).toBe('First preview');
+            });
+
+            it('should map a missing preview to an empty excerpt', () => {
+                const result = mapRemoteArticle({});
+
+                expect(result.excerpt).toBe('');
             });
         });
     });
@@ -727,6 +861,80 @@ describe('Account Posts View', () => {
                     followedByMe: true,
                 }),
             });
+        });
+
+        it('should include the counts we have stored for posts in our database', async () => {
+            const currentContextAccountId = 1;
+            const currentContextAccountApId = new URL(
+                'https://example.com/users/current',
+            );
+            const profileApId = new URL('https://example.com/users/profile');
+            const profileAccount = { id: 2 } as Partial<Account>;
+
+            const rowsByTable: Record<string, unknown> = {
+                follows: undefined,
+                posts: {
+                    id: 10,
+                    like_count: 7,
+                    reply_count: 2,
+                    repost_count: 3,
+                },
+                likes: { post_id: 10, account_id: 1 },
+                reposts: undefined,
+            };
+            mockDb.mockImplementation((table: string) => ({
+                where: vi.fn().mockReturnThis(),
+                select: vi.fn().mockReturnThis(),
+                whereRaw: vi.fn().mockReturnThis(),
+                first: vi.fn().mockResolvedValue(rowsByTable[table]),
+            }));
+
+            const testObject = {
+                id: new URL('https://example.com/posts/1'),
+                getAttribution: vi.fn().mockResolvedValue(mockActor),
+            };
+
+            const fedifyModule = await vi.importMock('@fedify/vocab');
+            const ActivityClass = (
+                fedifyModule as { Activity: new () => unknown }
+            ).Activity;
+            const testActivity = Object.create(ActivityClass.prototype);
+            testActivity.getObject = vi.fn().mockResolvedValue(testObject);
+            testActivity.toJsonLd = vi.fn().mockResolvedValue({
+                type: 'Create',
+                object: {
+                    id: 'https://example.com/posts/1',
+                    type: 'Note',
+                    content: 'Test post',
+                    attributedTo: 'https://example.com/users/profile',
+                },
+                actor: {
+                    id: 'https://example.com/users/profile',
+                    preferredUsername: 'profile',
+                    name: 'Profile User',
+                },
+            });
+
+            mockPage.getItems.mockImplementation(async function* () {
+                yield testActivity;
+            });
+
+            const result = await view.getPostsByRemoteLookUp(
+                currentContextAccountId,
+                currentContextAccountApId,
+                profileApId,
+                null,
+                profileAccount as Account | null,
+            );
+
+            expect(result[0]).toBeNull();
+            expect(result[1]?.results).toHaveLength(1);
+            const post = result[1]?.results[0];
+            expect(post?.likeCount).toEqual(7);
+            expect(post?.likedByMe).toEqual(true);
+            expect(post?.replyCount).toEqual(2);
+            expect(post?.repostCount).toEqual(3);
+            expect(post?.repostedByMe).toEqual(false);
         });
 
         it('should set followedByMe to false when current user does not follow the profile account', async () => {
