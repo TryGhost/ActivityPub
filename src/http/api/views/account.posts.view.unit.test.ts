@@ -677,9 +677,10 @@ describe('Account Posts View', () => {
 
             const result = view.mapToPostDTO(row, 7);
 
-            expect(result.author.handle).toBe('@alice@social.example');
+            // getStoredAccountHandleHost: webfinger → profile URL → AP ID
+            expect(result.author.handle).toBe('@alice@profile.example');
             expect(result.inReplyTo?.author?.handle).toBe(
-                '@alice@social.example',
+                '@alice@profile.example',
             );
             expect(result.author.handle).toBe(result.inReplyTo?.author?.handle);
             expect(result.repostedBy?.handle).toBe('@rita@ghost.example');
