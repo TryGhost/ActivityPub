@@ -301,6 +301,19 @@ export class AccountController {
     @APIRoute('GET', 'posts/:handle')
     @RequireRoles(GhostRole.Owner, GhostRole.Administrator)
     async handleGetAccountPosts(ctx: AppContext) {
+        return this.getAccountPosts(ctx, false);
+    }
+
+    /**
+     * Handle a request for a list of replies made by an account
+     */
+    @APIRoute('GET', 'posts/:handle/replies')
+    @RequireRoles(GhostRole.Owner, GhostRole.Administrator)
+    async handleGetAccountReplies(ctx: AppContext) {
+        return this.getAccountPosts(ctx, true);
+    }
+
+    private async getAccountPosts(ctx: AppContext, onlyReplies: boolean) {
         const params = validateRequestParams(ctx);
         if (!params) {
             return new Response(null, { status: 400 });
@@ -322,6 +335,7 @@ export class AccountController {
                     currentContextAccount.id,
                     params.limit,
                     params.cursor,
+                    onlyReplies,
                 );
             if (isError(accountPostsResult)) {
                 const error = getError(accountPostsResult);
@@ -355,6 +369,7 @@ export class AccountController {
                 currentContextAccount,
                 params.limit,
                 params.cursor,
+                onlyReplies,
             );
             if (isError(result)) {
                 const error = getError(result);

@@ -32,7 +32,6 @@ jobs:
     secrets: inherit
 
   test:
-    needs: build
     permissions:
       contents: read
     uses: ./.github/workflows/test.yml
@@ -81,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     if: always()
     steps:
-      - uses: tryghost/actions/actions/slack-build@effade3b0d63f664a12c0a60a102a37b66821bd2 # main
+      - uses: tryghost/actions/actions/slack-build@092d770ffc99d32483573e667d95bbd4e51ca04a # main
         if: contains(needs.*.result, 'failure') && github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           status: failure
