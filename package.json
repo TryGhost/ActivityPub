@@ -80,7 +80,7 @@
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/core": "3.1.1",
     "@sentry/node": "11.17.0",
-    "awilix": "14.0.0",
+    "awilix": "14.0.1",
     "es-toolkit": "1.53.2",
     "google-auth-library": "11.3.4",
     "hono": "4.13.21",
