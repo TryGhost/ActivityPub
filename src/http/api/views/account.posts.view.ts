@@ -879,7 +879,8 @@ export class AccountPostsView {
             author: {
                 handle: getAccountHandle(
                     getStoredAccountHandleHost({
-                        webfingerHost: result.parent_author_webfinger_host ?? null,
+                        webfingerHost:
+                            result.parent_author_webfinger_host ?? null,
                         url: result.parent_author_url ?? null,
                         apId: result.parent_author_ap_id ?? null,
                     }),
@@ -893,7 +894,6 @@ export class AccountPostsView {
             },
         };
     }
-
 
     // TODO: Clean up the any type
     mapActivityToPostDTO(
