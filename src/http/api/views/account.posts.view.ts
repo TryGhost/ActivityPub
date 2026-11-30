@@ -58,7 +58,6 @@ interface BaseGetProfileDataResultRow {
         url: string;
     }[];
     author_id: number;
-    author_ap_id?: string | null;
     author_name: string | null;
     author_username: string;
     author_url: string | null;
@@ -114,7 +113,6 @@ function normalizeInReplyToId(value: unknown): string | null {
 
 interface GetProfileDataResultRowReposted extends BaseGetProfileDataResultRow {
     reposter_id: number;
-    reposter_ap_id?: string | null;
     reposter_name: string | null;
     reposter_username: string;
     reposter_url: string | null;
@@ -127,7 +125,6 @@ interface GetProfileDataResultRowReposted extends BaseGetProfileDataResultRow {
 interface GetProfileDataResultRowWithoutReposted
     extends BaseGetProfileDataResultRow {
     reposter_id: null;
-    reposter_ap_id?: null;
     reposter_name: null;
     reposter_username: null;
     reposter_url: null;
