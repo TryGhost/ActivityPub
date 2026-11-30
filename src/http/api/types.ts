@@ -1,3 +1,4 @@
+import type { DomainHandle } from '@/integration/bluesky.service';
 import type { Metadata, PostType } from '@/post/post.entity';
 
 /**
@@ -102,6 +103,11 @@ export interface AccountDTOWithBluesky extends AccountDTO {
      * Whether the Bluesky handle has been confirmed via Bluesky API
      */
     blueskyHandleConfirmed: boolean;
+    /**
+     * Whether the site's domain is (or is becoming) the Bluesky handle, or why
+     * it can't be
+     */
+    blueskyDomainHandle: DomainHandle | null;
     /**
      * Whether the account's public posts are sent to the server's relays,
      * only set if the server has relays
@@ -229,6 +235,17 @@ export interface PostDTO {
      * Account that reposted the post
      */
     repostedBy: AuthorDTO | null;
+    /**
+     * Parent reply context. `author: null` when the parent author is unknown.
+     * `type` is Tombstone when the parent is soft-deleted, and `null` when the
+     * parent type is unknown (e.g. remote). In both cases the client should
+     * open the current reply's thread instead of the parent id.
+     */
+    inReplyTo: {
+        id: string;
+        type: PostType | null;
+        author: Pick<AuthorDTO, 'name' | 'handle' | 'url'> | null;
+    } | null;
     /**
      * Metadata of the post, containing e.g. information about ghost authors
      */
