@@ -2,7 +2,7 @@ import { Activity, CollectionPage, isActor, lookupObject } from '@fedify/vocab';
 import type { Knex } from 'knex';
 
 import type { Account } from '@/account/account.entity';
-import { getAccountHandle } from '@/account/utils';
+import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { error, getValue, isError, ok, type Result } from '@/core/result';
 import { normalizePlainText, sanitizeHtml } from '@/helpers/html';
@@ -22,6 +22,15 @@ type GetPostsError =
     | 'not-an-actor';
 
 type GetPostsFromOutboxError = 'not-internal-account';
+
+// A JSON-LD property with several values is compacted to an array
+function firstStringValue(value: unknown): string | null {
+    const first = Array.isArray(value)
+        ? value.find((item) => typeof item === 'string')
+        : value;
+
+    return typeof first === 'string' ? first : null;
+}
 
 interface BaseGetProfileDataResultRow {
     post_id: number;
@@ -52,9 +61,54 @@ interface BaseGetProfileDataResultRow {
     author_name: string | null;
     author_username: string;
     author_url: string | null;
+    author_ap_id: string;
     author_webfinger_host: string | null;
     author_avatar_url: string | null;
     author_followed_by_current_user: 0 | 1;
+    // Present only when the query joins the parent post
+    parent_post_ap_id?: string | null;
+    parent_post_type?: PostType | null;
+    parent_post_deleted_at?: Date | string | null;
+    parent_author_ap_id?: string | null;
+    parent_author_name?: string | null;
+    parent_author_username?: string | null;
+    parent_author_url?: string | null;
+    parent_author_webfinger_host?: string | null;
+}
+
+/** Normalize AP inReplyTo (string | {id} | object | array) to a URL, else null. */
+function normalizeInReplyToId(value: unknown): string | null {
+    let candidate: unknown = value;
+
+    if (Array.isArray(candidate)) {
+        candidate = candidate[0];
+    }
+
+    if (
+        candidate !== null &&
+        typeof candidate === 'object' &&
+        'id' in candidate
+    ) {
+        candidate = (candidate as { id: unknown }).id;
+    }
+
+    if (candidate instanceof URL) {
+        return candidate.href;
+    }
+
+    if (typeof candidate !== 'string') {
+        return null;
+    }
+
+    const trimmed = candidate.trim();
+
+    try {
+        new URL(trimmed);
+    } catch (_err) {
+        return null;
+    }
+
+    return trimmed;
 }
 
 interface GetProfileDataResultRowReposted extends BaseGetProfileDataResultRow {
@@ -62,6 +116,7 @@ interface GetProfileDataResultRowReposted extends BaseGetProfileDataResultRow {
     reposter_name: string | null;
     reposter_username: string;
     reposter_url: string | null;
+    reposter_ap_id: string;
     reposter_webfinger_host: string | null;
     reposter_avatar_url: string | null;
     reposter_followed_by_current_user: 0 | 1;
@@ -73,6 +128,7 @@ interface GetProfileDataResultRowWithoutReposted
     reposter_name: null;
     reposter_username: null;
     reposter_url: null;
+    reposter_ap_id: null;
     reposter_webfinger_host: null;
     reposter_avatar_url: null;
     reposter_followed_by_current_user: 0;
@@ -101,6 +157,7 @@ export class AccountPostsView {
         currentContextAccount: Account,
         limit: number,
         cursor: string | null,
+        onlyReplies = false,
     ): Promise<Result<AccountPosts, GetPostsError>> {
         //If we found the account in our db and it's an internal account, do an internal lookup
         if (account?.isInternal) {
@@ -109,6 +166,7 @@ export class AccountPostsView {
                 currentContextAccount.id,
                 limit,
                 cursor,
+                onlyReplies,
             );
             if (isError(result)) {
                 throw new Error(
@@ -126,6 +184,7 @@ export class AccountPostsView {
             apId,
             cursor,
             account,
+            onlyReplies,
         );
     }
 
@@ -134,6 +193,7 @@ export class AccountPostsView {
         contextAccountId: number,
         limit: number,
         cursor: string | null,
+        onlyReplies = false,
     ): Promise<Result<AccountPosts, GetPostsFromOutboxError>> {
         if (!account.isInternal) {
             return error('not-internal-account');
@@ -173,9 +233,11 @@ export class AccountPostsView {
                 'posts.ap_id as post_ap_id',
                 // Author fields
                 'author_account.id as author_id',
+                'author_account.ap_id as author_ap_id',
                 'author_account.name as author_name',
                 'author_account.username as author_username',
                 'author_account.url as author_url',
+                'author_account.ap_id as author_ap_id',
                 'author_account.webfinger_host as author_webfinger_host',
                 'author_account.avatar_url as author_avatar_url',
                 this.db.raw(`
@@ -186,9 +248,11 @@ export class AccountPostsView {
                 `),
                 // Reposter fields
                 'reposter_account.id as reposter_id',
+                'reposter_account.ap_id as reposter_ap_id',
                 'reposter_account.name as reposter_name',
                 'reposter_account.username as reposter_username',
                 'reposter_account.url as reposter_url',
+                'reposter_account.ap_id as reposter_ap_id',
                 'reposter_account.webfinger_host as reposter_webfinger_host',
                 'reposter_account.avatar_url as reposter_avatar_url',
                 this.db.raw(`
@@ -253,7 +317,34 @@ export class AccountPostsView {
                 );
             })
             .where('outboxes.account_id', account.id)
-            .whereNot('outboxes.outbox_type', OutboxType.Reply)
+            .modify((query) => {
+                if (onlyReplies) {
+                    query
+                        .where('outboxes.outbox_type', OutboxType.Reply)
+                        .select(
+                            'parent_post.ap_id as parent_post_ap_id',
+                            'parent_post.type as parent_post_type',
+                            'parent_post.deleted_at as parent_post_deleted_at',
+                            'parent_author.ap_id as parent_author_ap_id',
+                            'parent_author.name as parent_author_name',
+                            'parent_author.username as parent_author_username',
+                            'parent_author.url as parent_author_url',
+                            'parent_author.webfinger_host as parent_author_webfinger_host',
+                        )
+                        .leftJoin(
+                            'posts as parent_post',
+                            'parent_post.id',
+                            'posts.in_reply_to',
+                        )
+                        .leftJoin(
+                            'accounts as parent_author',
+                            'parent_author.id',
+                            'parent_post.author_id',
+                        );
+                } else {
+                    query.whereNot('outboxes.outbox_type', OutboxType.Reply);
+                }
+            })
             .modify((query) => {
                 if (cursor) {
                     query.where('outboxes.published_at', '<', cursor);
@@ -284,6 +375,7 @@ export class AccountPostsView {
         apId: URL,
         cursor: string | null,
         account?: Account | null,
+        onlyReplies = false,
     ): Promise<Result<AccountPosts, GetPostsError>> {
         const context = this.fedifyContextFactory.getFedifyContext();
 
@@ -354,7 +446,6 @@ export class AccountPostsView {
             return error('no-page-found');
         }
 
-        // Return result
         for await (const item of page.getItems()) {
             try {
                 if (!(item instanceof Activity)) {
@@ -395,6 +486,7 @@ export class AccountPostsView {
                         image?: string | null;
                         published?: string;
                         liked?: boolean;
+                        likeCount?: number;
                         replyCount?: number;
                         attachment?: Array<{
                             type?: string;
@@ -428,7 +520,12 @@ export class AccountPostsView {
                     };
                 };
 
-                if (activity.object.inReplyTo) {
+                const isReply = Boolean(activity.object.inReplyTo);
+                const isWanted = onlyReplies
+                    ? isReply && activity.type !== 'Announce'
+                    : !isReply;
+
+                if (!isWanted) {
                     continue;
                 }
 
@@ -442,6 +539,7 @@ export class AccountPostsView {
                     currentContextAccountApId.toString() === activity.actor.id;
 
                 // Add counters & flags to the object
+                activity.object.likeCount = 0;
                 activity.object.replyCount = 0;
                 activity.object.repostCount = 0;
                 activity.object.liked = false;
@@ -450,6 +548,7 @@ export class AccountPostsView {
                 if (object?.id) {
                     const post = await this.getByApId(object.id);
 
+                    activity.object.likeCount = post ? post.like_count : 0;
                     activity.object.replyCount = post ? post.reply_count : 0;
                     activity.object.repostCount = post ? post.repost_count : 0;
 
@@ -603,9 +702,11 @@ export class AccountPostsView {
                 'posts.ap_id as post_ap_id',
                 // Author fields
                 'author_account.id as author_id',
+                'author_account.ap_id as author_ap_id',
                 'author_account.name as author_name',
                 'author_account.username as author_username',
                 'author_account.url as author_url',
+                'author_account.ap_id as author_ap_id',
                 'author_account.webfinger_host as author_webfinger_host',
                 'author_account.avatar_url as author_avatar_url',
                 this.db.raw(`
@@ -616,9 +717,11 @@ export class AccountPostsView {
                 `),
                 // Reposter fields
                 'reposter_account.id as reposter_id',
+                'reposter_account.ap_id as reposter_ap_id',
                 'reposter_account.name as reposter_name',
                 'reposter_account.username as reposter_username',
                 'reposter_account.url as reposter_url',
+                'reposter_account.ap_id as reposter_ap_id',
                 'reposter_account.webfinger_host as reposter_webfinger_host',
                 'reposter_account.avatar_url as reposter_avatar_url',
                 this.db.raw('0 as reposter_followed_by_current_user'),
@@ -712,10 +815,11 @@ export class AccountPostsView {
             author: {
                 id: result.author_id.toString(),
                 handle: getAccountHandle(
-                    result.author_webfinger_host ??
-                        (result.author_url
-                            ? new URL(result.author_url).host
-                            : ''),
+                    getStoredAccountHandleHost({
+                        webfingerHost: result.author_webfinger_host,
+                        url: result.author_url,
+                        apId: result.author_ap_id,
+                    }),
                     result.author_username,
                 ),
                 name: result.author_name ?? '',
@@ -730,10 +834,11 @@ export class AccountPostsView {
                 ? {
                       id: result.reposter_id.toString(),
                       handle: getAccountHandle(
-                          result.reposter_webfinger_host ??
-                              (result.reposter_url
-                                  ? new URL(result.reposter_url).host
-                                  : ''),
+                          getStoredAccountHandleHost({
+                              webfingerHost: result.reposter_webfinger_host,
+                              url: result.reposter_url,
+                              apId: result.reposter_ap_id,
+                          }),
                           result.reposter_username,
                       ),
                       name: result.reposter_name ?? '',
@@ -743,28 +848,77 @@ export class AccountPostsView {
                           result.reposter_followed_by_current_user === 1,
                   }
                 : null,
+            inReplyTo: this.mapInReplyTo(result),
+        };
+    }
+
+    private mapInReplyTo(
+        result: GetProfileDataResultRow,
+    ): PostDTO['inReplyTo'] {
+        const parentApId = result.parent_post_ap_id;
+
+        if (!parentApId) {
+            return null;
+        }
+
+        const type =
+            result.parent_post_deleted_at != null
+                ? PostType.Tombstone
+                : (result.parent_post_type ?? PostType.Note);
+
+        if (!result.parent_author_username) {
+            return { id: parentApId, type, author: null };
+        }
+
+        return {
+            id: parentApId,
+            type,
+            author: {
+                handle: getAccountHandle(
+                    getStoredAccountHandleHost({
+                        webfingerHost:
+                            result.parent_author_webfinger_host ?? null,
+                        url: result.parent_author_url ?? null,
+                        apId: result.parent_author_ap_id ?? null,
+                    }),
+                    result.parent_author_username,
+                ),
+                name: result.parent_author_name ?? '',
+                url:
+                    result.parent_author_url ||
+                    result.parent_author_ap_id ||
+                    '',
+            },
         };
     }
 
     // TODO: Clean up the any type
-    // biome-ignore lint/suspicious/noExplicitAny: Legacy code needs proper typing
-    mapActivityToPostDTO(activity: any): PostDTO {
+    mapActivityToPostDTO(
+        // biome-ignore lint/suspicious/noExplicitAny: Legacy code needs proper typing
+        activity: any,
+    ): PostDTO {
         const object = activity.object;
         const actor = activity.actor;
         const attributedTo = object.attributedTo;
+        const parentId = normalizeInReplyToId(object.inReplyTo);
 
         const sensitive = object.sensitive === true;
         const { summary, contentWarning } = classifySummary(
             sensitive,
-            object.summary || null,
+            firstStringValue(object.summary),
         );
+        const excerpt = firstStringValue(object.preview?.content);
 
         return {
             id: object.id,
             type: object.type === 'Article' ? PostType.Article : PostType.Note,
             title: normalizePlainText(object.name || ''),
-            excerpt: object.preview?.content || '',
-            summary,
+            // Previews and summaries are HTML in ActivityPub, but plain text in
+            // our API: posts stored from incoming activities go through the same
+            // conversion
+            excerpt: excerpt ? ContentPreparer.regenerateExcerpt(excerpt) : '',
+            summary:
+                (summary && ContentPreparer.regenerateExcerpt(summary)) || null,
             sensitive,
             contentWarning: contentWarning
                 ? ContentPreparer.regenerateContentWarning(contentWarning)
@@ -773,7 +927,7 @@ export class AccountPostsView {
             url: object.url || '',
             featureImageUrl: object.image || null,
             publishedAt: new Date(object.published || ''),
-            likeCount: 0,
+            likeCount: object.likeCount || 0,
             likedByMe: object.liked || false,
             replyCount: object.replyCount || 0,
             readingTimeMinutes: 0,
@@ -806,6 +960,10 @@ export class AccountPostsView {
                           followedByMe: actor.followedByMe || false,
                       }
                     : null,
+            // Remote parents: type unknown — client opens the current reply thread.
+            inReplyTo: parentId
+                ? { id: parentId, type: null, author: null }
+                : null,
         };
     }
 
@@ -833,7 +991,7 @@ export class AccountPostsView {
 
     private async getByApId(apId: URL) {
         const result = await this.db('posts')
-            .select('id', 'reply_count', 'repost_count')
+            .select('id', 'like_count', 'reply_count', 'repost_count')
             .whereRaw('posts.ap_id_hash = UNHEX(SHA2(?, 256))', [apId.href])
             .first();
 

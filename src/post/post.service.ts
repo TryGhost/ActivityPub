@@ -358,9 +358,9 @@ export class PostService {
     async createNote(
         account: Account,
         content: string,
-        image?: ImageAttachment,
+        images: ImageAttachment[] = [],
     ): Promise<Result<Post, VerificationError>> {
-        if (image) {
+        for (const image of images) {
             const result = await this.imageStorageService.verifyFileUrl(
                 image.url,
             );
@@ -377,7 +377,7 @@ export class PostService {
         const post = Post.createNote(
             account,
             content,
-            image,
+            images,
             mentions,
             linkedHashtags,
         );
@@ -391,11 +391,11 @@ export class PostService {
         account: Account,
         content: string,
         inReplyToId: URL,
-        image?: ImageAttachment,
+        images: ImageAttachment[] = [],
     ): Promise<
         Result<Post, VerificationError | GetByApIdError | InteractionError>
     > {
-        if (image) {
+        for (const image of images) {
             const result = await this.imageStorageService.verifyFileUrl(
                 image.url,
             );
@@ -430,7 +430,7 @@ export class PostService {
             account,
             content,
             inReplyTo,
-            image,
+            images,
             mentions,
             linkedHashtags,
         );

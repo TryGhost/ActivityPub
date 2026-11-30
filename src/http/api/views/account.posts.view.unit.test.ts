@@ -4,6 +4,7 @@ import type { Knex } from 'knex';
 
 import type { Account } from '@/account/account.entity';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
+import { getValue, isError } from '@/core/result';
 import { normalizePlainText } from '@/helpers/html';
 import { AccountPostsView } from '@/http/api/views/account.posts.view';
 import { PostType } from '@/post/post.entity';
@@ -33,14 +34,21 @@ vi.mock('@/helpers/html', () => ({
     normalizePlainText: vi.fn((content: string) => content),
 }));
 
-vi.mock('@/post/content', () => ({
-    ContentPreparer: {
-        updateMentions: vi.fn(
-            (content: string) => `${content} [mentions updated]`,
-        ),
-        regenerateContentWarning: vi.fn((html: string) => html),
-    },
-}));
+vi.mock('@/post/content', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/post/content')>();
+
+    return {
+        ContentPreparer: {
+            updateMentions: vi.fn(
+                (content: string) => `${content} [mentions updated]`,
+            ),
+            regenerateContentWarning: vi.fn((html: string) => html),
+            regenerateExcerpt: vi.fn((html: string) =>
+                actual.ContentPreparer.regenerateExcerpt(html),
+            ),
+        },
+    };
+});
 
 describe('Account Posts View', () => {
     let view: AccountPostsView;
@@ -77,6 +85,7 @@ describe('Account Posts View', () => {
                     image: 'https://example.com/image.jpg',
                     published: '2024-03-20T12:00:00Z',
                     liked: true,
+                    likeCount: 7,
                     replyCount: 5,
                     attachment: [],
                     authored: true,
@@ -114,7 +123,7 @@ describe('Account Posts View', () => {
                 url: 'https://example.com/posts/123',
                 featureImageUrl: 'https://example.com/image.jpg',
                 publishedAt: new Date('2024-03-20T12:00:00Z'),
-                likeCount: 0,
+                likeCount: 7,
                 likedByMe: true,
                 replyCount: 5,
                 readingTimeMinutes: 0,
@@ -131,6 +140,7 @@ describe('Account Posts View', () => {
                 repostCount: 0,
                 repostedByMe: false,
                 repostedBy: null,
+                inReplyTo: null,
             });
         });
 
@@ -235,6 +245,7 @@ describe('Account Posts View', () => {
                     avatarUrl: 'https://example.com/avatar2.jpg',
                     followedByMe: false,
                 },
+                inReplyTo: null,
             });
         });
 
@@ -303,6 +314,376 @@ describe('Account Posts View', () => {
                 summary: null,
                 contentWarning: 'Sensitive topic',
             });
+        });
+        it('should map the HTML summary of a remote post to plain text', () => {
+            const activity = {
+                type: 'Create',
+                object: {
+                    id: 'https://write.as/api/posts/o4ft5n5dic3alawl',
+                    type: 'Article',
+                    name: 'Coming soon: Read.as for Android',
+                    summary:
+                        '<p>I&#39;ve been working on some Android apps <a href="https://example.com" rel="nofollow ugc">for WriteFreely</a> lately.</p>\n\n<p> [...]</p>',
+                    content: '<p>Full content</p>',
+                    url: 'https://write.as/matt/coming-soon-read-as-for-android',
+                    published: '2024-03-20T12:00:00Z',
+                    attachment: [],
+                    attributedTo: {
+                        id: 'https://write.as/api/collections/matt',
+                        name: 'Matt',
+                        preferredUsername: 'matt',
+                    },
+                },
+                actor: {
+                    id: 'https://write.as/api/collections/matt',
+                    name: 'Matt',
+                    preferredUsername: 'matt',
+                },
+            };
+
+            const result = view.mapActivityToPostDTO(activity);
+
+            expect(result.summary).toMatch(
+                /^I've been working on some Android apps for WriteFreely lately\.\s+\[\.\.\.\]$/,
+            );
+            expect(result.contentWarning).toBeNull();
+        });
+
+        describe('remote summaries and previews', () => {
+            const mapRemoteArticle = (object: Record<string, unknown>) =>
+                view.mapActivityToPostDTO({
+                    type: 'Create',
+                    object: {
+                        id: 'https://example.com/posts/123',
+                        type: 'Article',
+                        name: 'Test Article',
+                        content: '<p>Full content</p>',
+                        url: 'https://example.com/posts/123',
+                        published: '2024-03-20T12:00:00Z',
+                        attachment: [],
+                        attributedTo: {
+                            id: 'https://example.com/users/1',
+                            name: 'Test User',
+                            preferredUsername: 'testuser',
+                        },
+                        ...object,
+                    },
+                    actor: {
+                        id: 'https://example.com/users/1',
+                        name: 'Test User',
+                        preferredUsername: 'testuser',
+                    },
+                });
+
+            it('should use the first value of a summary with several values', () => {
+                const result = mapRemoteArticle({
+                    summary: ['<p>First summary</p>', '<p>Second summary</p>'],
+                });
+
+                expect(result.summary).toBe('First summary');
+            });
+
+            it('should use the first value of a content warning with several values', () => {
+                const result = mapRemoteArticle({
+                    sensitive: true,
+                    summary: ['First warning', 'Second warning'],
+                });
+
+                expect(result.summary).toBeNull();
+                expect(result.contentWarning).toBe('First warning');
+            });
+
+            it('should map a summary that is not a string to null', () => {
+                const result = mapRemoteArticle({
+                    summary: { '@value': '<p>Summary</p>', '@language': 'en' },
+                });
+
+                expect(result.summary).toBeNull();
+            });
+
+            it('should map a summary without any text to null', () => {
+                const result = mapRemoteArticle({
+                    summary: '<p><img src="https://example.com/image.jpg"></p>',
+                });
+
+                expect(result.summary).toBeNull();
+            });
+
+            it('should map the HTML preview of a remote post to a plain text excerpt', () => {
+                const result = mapRemoteArticle({
+                    preview: {
+                        type: 'Note',
+                        content:
+                            '<p>Tom &amp; Jerry <a href="https://example.com">return</a></p>',
+                    },
+                });
+
+                expect(result.excerpt).toBe('Tom & Jerry return');
+            });
+
+            it('should use the first value of a preview with several values', () => {
+                const result = mapRemoteArticle({
+                    preview: {
+                        type: 'Note',
+                        content: [
+                            '<p>First preview</p>',
+                            '<p>Second preview</p>',
+                        ],
+                    },
+                });
+
+                expect(result.excerpt).toBe('First preview');
+            });
+
+            it('should map a missing preview to an empty excerpt', () => {
+                const result = mapRemoteArticle({});
+
+                expect(result.excerpt).toBe('');
+            });
+        });
+    });
+
+    describe('mapActivityToPostDTO inReplyTo', () => {
+        const baseActivity = (inReplyTo?: unknown) => ({
+            type: 'Create',
+            object: {
+                id: 'https://example.com/posts/2',
+                type: 'Note',
+                content: 'Reply',
+                url: 'https://example.com/posts/2',
+                published: '2024-03-20T12:00:00Z',
+                attachment: [],
+                inReplyTo,
+                attributedTo: {
+                    id: 'https://example.com/users/1',
+                    name: 'Test User',
+                    preferredUsername: 'testuser',
+                },
+            },
+            actor: {
+                id: 'https://example.com/users/1',
+                name: 'Test User',
+                preferredUsername: 'testuser',
+            },
+        });
+
+        it('is null when the activity is not a reply', () => {
+            expect(
+                view.mapActivityToPostDTO(baseActivity()).inReplyTo,
+            ).toBeNull();
+        });
+
+        it('emits { id, author: null } for a string inReplyTo', () => {
+            const result = view.mapActivityToPostDTO(
+                baseActivity('https://other.example/posts/1'),
+            );
+
+            expect(result.inReplyTo).toEqual({
+                id: 'https://other.example/posts/1',
+                type: null,
+                author: null,
+            });
+        });
+
+        it('normalizes object and { id } shaped inReplyTo values', () => {
+            expect(
+                view.mapActivityToPostDTO(
+                    baseActivity({ id: 'https://other.example/posts/1' }),
+                ).inReplyTo,
+            ).toEqual({
+                id: 'https://other.example/posts/1',
+                type: null,
+                author: null,
+            });
+
+            expect(
+                view.mapActivityToPostDTO(
+                    baseActivity({
+                        id: 'https://other.example/posts/1',
+                        type: 'Note',
+                        content: 'Parent content',
+                    }),
+                ).inReplyTo,
+            ).toEqual({
+                id: 'https://other.example/posts/1',
+                type: null,
+                author: null,
+            });
+        });
+
+        it('is null when inReplyTo cannot be normalized to a URL', () => {
+            expect(
+                view.mapActivityToPostDTO(baseActivity('not a url')).inReplyTo,
+            ).toBeNull();
+            expect(
+                view.mapActivityToPostDTO(baseActivity({ type: 'Note' }))
+                    .inReplyTo,
+            ).toBeNull();
+        });
+
+        it('always leaves remote parent author null (no local enrichment)', () => {
+            expect(
+                view.mapActivityToPostDTO(
+                    baseActivity('https://other.example/posts/1'),
+                ).inReplyTo,
+            ).toEqual({
+                id: 'https://other.example/posts/1',
+                type: null,
+                author: null,
+            });
+        });
+    });
+
+    describe('mapToPostDTO', () => {
+        const baseRow = {
+            post_id: 1,
+            post_type: PostType.Note,
+            post_title: null,
+            post_excerpt: null,
+            post_summary: null,
+            post_sensitive: 0 as const,
+            post_content_warning: null,
+            post_content: 'Liked post',
+            post_url: 'https://example.com/posts/1',
+            post_image_url: null,
+            post_published_at: new Date('2024-03-20T12:00:00Z'),
+            post_like_count: 0,
+            post_liked_by_current_user: 1 as const,
+            post_reply_count: 0,
+            post_reading_time_minutes: 0,
+            post_repost_count: 0,
+            post_reposted_by_current_user: 0 as const,
+            post_ap_id: 'https://example.com/posts/1',
+            post_attachments: [],
+            author_id: 1,
+            author_ap_id: 'https://example.com/users/author',
+            author_name: 'Author',
+            author_username: 'author',
+            author_url: 'https://example.com/users/author',
+            author_webfinger_host: null,
+            author_avatar_url: null,
+            author_followed_by_current_user: 0 as const,
+            reposter_id: null,
+            reposter_ap_id: null,
+            reposter_name: null,
+            reposter_username: null,
+            reposter_url: null,
+            reposter_webfinger_host: null,
+            reposter_avatar_url: null,
+            reposter_followed_by_current_user: 0 as const,
+        } satisfies Parameters<typeof view.mapToPostDTO>[0];
+
+        it('returns inReplyTo null when parent columns are absent', () => {
+            expect(view.mapToPostDTO(baseRow, 1).inReplyTo).toBeNull();
+            expect(
+                view.mapToPostDTO(
+                    { ...baseRow, parent_post_ap_id: 'https://x.example/p/1' },
+                    1,
+                ).inReplyTo,
+            ).toEqual({
+                id: 'https://x.example/p/1',
+                type: PostType.Note,
+                author: null,
+            });
+        });
+
+        it('defaults missing parent type to Note when the parent row is present', () => {
+            expect(
+                view.mapToPostDTO(
+                    {
+                        ...baseRow,
+                        parent_post_ap_id: 'https://x.example/p/1',
+                        parent_post_type: null,
+                        parent_post_deleted_at: null,
+                    },
+                    1,
+                ).inReplyTo,
+            ).toEqual({
+                id: 'https://x.example/p/1',
+                type: PostType.Note,
+                author: null,
+            });
+        });
+
+        it('uses the parent post type and marks soft-deleted parents as Tombstone', () => {
+            expect(
+                view.mapToPostDTO(
+                    {
+                        ...baseRow,
+                        parent_post_ap_id: 'https://x.example/articles/1',
+                        parent_post_type: PostType.Article,
+                        parent_post_deleted_at: null,
+                        parent_author_username: 'bob',
+                        parent_author_name: 'Bob',
+                        parent_author_ap_id: 'https://x.example/users/bob',
+                        parent_author_url: 'https://x.example/users/bob',
+                        parent_author_webfinger_host: 'x.example',
+                    },
+                    1,
+                ).inReplyTo,
+            ).toMatchObject({
+                id: 'https://x.example/articles/1',
+                type: PostType.Article,
+            });
+
+            expect(
+                view.mapToPostDTO(
+                    {
+                        ...baseRow,
+                        parent_post_ap_id: 'https://x.example/p/1',
+                        parent_post_type: PostType.Note,
+                        parent_post_deleted_at: new Date('2024-01-01'),
+                        parent_author_username: 'bob',
+                        parent_author_name: 'Bob',
+                        parent_author_ap_id: 'https://x.example/users/bob',
+                        parent_author_url: 'https://x.example/users/bob',
+                        parent_author_webfinger_host: 'x.example',
+                    },
+                    1,
+                ).inReplyTo,
+            ).toMatchObject({
+                id: 'https://x.example/p/1',
+                type: PostType.Tombstone,
+            });
+        });
+
+        it('uses the same host helper for note and parent authors when profile and actor hosts differ', () => {
+            // Same author with differing profile URL vs actor AP ID hosts
+            const row: Parameters<typeof view.mapToPostDTO>[0] = {
+                ...baseRow,
+                post_ap_id: 'https://social.example/posts/2',
+                post_content: 'Self reply',
+                author_id: 42,
+                author_ap_id: 'https://social.example/users/alice',
+                author_name: 'Alice',
+                author_username: 'alice',
+                author_url: 'https://profile.example/@alice',
+                author_webfinger_host: null,
+                parent_post_ap_id: 'https://social.example/posts/1',
+                parent_author_ap_id: 'https://social.example/users/alice',
+                parent_author_name: 'Alice',
+                parent_author_username: 'alice',
+                parent_author_url: 'https://profile.example/@alice',
+                parent_author_webfinger_host: null,
+                reposter_id: 7,
+                reposter_ap_id: 'https://ghost.example/users/index',
+                reposter_name: 'Rita',
+                reposter_username: 'rita',
+                reposter_url: 'https://ghost.example/users/index',
+                reposter_webfinger_host: null,
+                reposter_avatar_url: null,
+                reposter_followed_by_current_user: 0,
+            };
+
+            const result = view.mapToPostDTO(row, 7);
+
+            // getStoredAccountHandleHost: webfinger → profile URL → AP ID
+            expect(result.author.handle).toBe('@alice@profile.example');
+            expect(result.inReplyTo?.author?.handle).toBe(
+                '@alice@profile.example',
+            );
+            expect(result.author.handle).toBe(result.inReplyTo?.author?.handle);
+            expect(result.repostedBy?.handle).toBe('@rita@ghost.example');
         });
     });
 
@@ -483,6 +864,80 @@ describe('Account Posts View', () => {
             });
         });
 
+        it('should include the counts we have stored for posts in our database', async () => {
+            const currentContextAccountId = 1;
+            const currentContextAccountApId = new URL(
+                'https://example.com/users/current',
+            );
+            const profileApId = new URL('https://example.com/users/profile');
+            const profileAccount = { id: 2 } as Partial<Account>;
+
+            const rowsByTable: Record<string, unknown> = {
+                follows: undefined,
+                posts: {
+                    id: 10,
+                    like_count: 7,
+                    reply_count: 2,
+                    repost_count: 3,
+                },
+                likes: { post_id: 10, account_id: 1 },
+                reposts: undefined,
+            };
+            mockDb.mockImplementation((table: string) => ({
+                where: vi.fn().mockReturnThis(),
+                select: vi.fn().mockReturnThis(),
+                whereRaw: vi.fn().mockReturnThis(),
+                first: vi.fn().mockResolvedValue(rowsByTable[table]),
+            }));
+
+            const testObject = {
+                id: new URL('https://example.com/posts/1'),
+                getAttribution: vi.fn().mockResolvedValue(mockActor),
+            };
+
+            const fedifyModule = await vi.importMock('@fedify/vocab');
+            const ActivityClass = (
+                fedifyModule as { Activity: new () => unknown }
+            ).Activity;
+            const testActivity = Object.create(ActivityClass.prototype);
+            testActivity.getObject = vi.fn().mockResolvedValue(testObject);
+            testActivity.toJsonLd = vi.fn().mockResolvedValue({
+                type: 'Create',
+                object: {
+                    id: 'https://example.com/posts/1',
+                    type: 'Note',
+                    content: 'Test post',
+                    attributedTo: 'https://example.com/users/profile',
+                },
+                actor: {
+                    id: 'https://example.com/users/profile',
+                    preferredUsername: 'profile',
+                    name: 'Profile User',
+                },
+            });
+
+            mockPage.getItems.mockImplementation(async function* () {
+                yield testActivity;
+            });
+
+            const result = await view.getPostsByRemoteLookUp(
+                currentContextAccountId,
+                currentContextAccountApId,
+                profileApId,
+                null,
+                profileAccount as Account | null,
+            );
+
+            expect(result[0]).toBeNull();
+            expect(result[1]?.results).toHaveLength(1);
+            const post = result[1]?.results[0];
+            expect(post?.likeCount).toEqual(7);
+            expect(post?.likedByMe).toEqual(true);
+            expect(post?.replyCount).toEqual(2);
+            expect(post?.repostCount).toEqual(3);
+            expect(post?.repostedByMe).toEqual(false);
+        });
+
         it('should set followedByMe to false when current user does not follow the profile account', async () => {
             // Arrange
             const currentContextAccountId = 1;
@@ -555,6 +1010,177 @@ describe('Account Posts View', () => {
                 author: expect.objectContaining({
                     followedByMe: false,
                 }),
+            });
+        });
+
+        it('should only return the replies of the account when onlyReplies is set', async () => {
+            // Arrange
+            const currentContextAccountId = 1;
+            const currentContextAccountApId = new URL(
+                'https://example.com/users/current',
+            );
+            const profileApId = new URL('https://example.com/users/profile');
+
+            const fedifyModule = await vi.importMock('@fedify/vocab');
+            const ActivityClass = (
+                fedifyModule as { Activity: new () => unknown }
+            ).Activity;
+
+            const createActivity = (
+                id: string,
+                inReplyTo?: string,
+                type = 'Create',
+            ) => {
+                const activity = Object.create(ActivityClass.prototype);
+                activity.getObject = vi.fn().mockResolvedValue({
+                    id: new URL(id),
+                    getAttribution: vi.fn().mockResolvedValue(mockActor),
+                });
+                activity.toJsonLd = vi.fn().mockResolvedValue({
+                    type,
+                    object: {
+                        id,
+                        type: 'Note',
+                        content: 'Test post',
+                        attributedTo: 'https://example.com/users/profile',
+                        inReplyTo,
+                    },
+                    actor: {
+                        id: 'https://example.com/users/profile',
+                        preferredUsername: 'profile',
+                        name: 'Profile User',
+                    },
+                });
+                return activity;
+            };
+
+            mockPage.getItems.mockImplementation(async function* () {
+                yield createActivity(
+                    'https://example.com/posts/3',
+                    'https://other.com/posts/2',
+                    'Announce',
+                );
+                yield createActivity(
+                    'https://example.com/posts/2',
+                    'https://other.com/posts/1',
+                );
+                yield createActivity('https://example.com/posts/1');
+            });
+
+            // Mock getByApId to return null (post not in our DB)
+            mockDb.mockReturnValue({
+                select: vi.fn().mockReturnThis(),
+                whereRaw: vi.fn().mockReturnThis(),
+                first: vi.fn().mockResolvedValue(null),
+            });
+
+            // Act
+            const posts = await view.getPostsByRemoteLookUp(
+                currentContextAccountId,
+                currentContextAccountApId,
+                profileApId,
+                null,
+                null,
+            );
+            const replies = await view.getPostsByRemoteLookUp(
+                currentContextAccountId,
+                currentContextAccountApId,
+                profileApId,
+                null,
+                null,
+                true,
+            );
+
+            // Assert
+            if (isError(posts) || isError(replies)) {
+                throw new Error('Expected remote lookups to succeed');
+            }
+            expect(getValue(posts).results.map((post) => post.id)).toEqual([
+                'https://example.com/posts/1',
+            ]);
+            expect(getValue(replies).results.map((post) => post.id)).toEqual([
+                'https://example.com/posts/2',
+            ]);
+        });
+
+        describe('inReplyTo', () => {
+            const parentUrl = 'https://other.example/posts/1';
+
+            const setupReplyPage = async () => {
+                const fedifyModule = await vi.importMock('@fedify/vocab');
+                const ActivityClass = (
+                    fedifyModule as { Activity: new () => unknown }
+                ).Activity;
+
+                const createActivity = (id: string, inReplyTo?: unknown) => {
+                    const activity = Object.create(ActivityClass.prototype);
+                    activity.getObject = vi.fn().mockResolvedValue({
+                        id: new URL(id),
+                        getAttribution: vi.fn().mockResolvedValue(mockActor),
+                    });
+                    activity.toJsonLd = vi.fn().mockResolvedValue({
+                        type: 'Create',
+                        object: {
+                            id,
+                            type: 'Note',
+                            content: 'Test post',
+                            attributedTo: 'https://example.com/users/profile',
+                            inReplyTo,
+                        },
+                        actor: {
+                            id: 'https://example.com/users/profile',
+                            preferredUsername: 'profile',
+                            name: 'Profile User',
+                        },
+                    });
+                    return activity;
+                };
+
+                mockPage.getItems.mockImplementation(async function* () {
+                    yield createActivity(
+                        'https://example.com/posts/2',
+                        parentUrl,
+                    );
+                    yield createActivity('https://example.com/posts/1');
+                });
+            };
+
+            const lookup = () =>
+                view.getPostsByRemoteLookUp(
+                    1,
+                    new URL('https://example.com/users/current'),
+                    new URL('https://example.com/users/profile'),
+                    null,
+                    null,
+                    true,
+                );
+
+            it('emits { id, author: null } for remote replies (no local enrichment)', async () => {
+                await setupReplyPage();
+
+                mockDb.mockReturnValue({
+                    select: vi.fn().mockReturnThis(),
+                    innerJoin: vi.fn().mockReturnThis(),
+                    whereRaw: vi.fn().mockReturnValue(
+                        Object.assign(Promise.resolve([]), {
+                            first: vi.fn().mockResolvedValue(null),
+                        }),
+                    ),
+                });
+
+                const result = await lookup();
+
+                if (isError(result)) {
+                    throw new Error('Expected remote lookup to succeed');
+                }
+                const posts = getValue(result).results;
+                expect(posts.map((post) => post.inReplyTo)).toEqual([
+                    { id: parentUrl, type: null, author: null },
+                ]);
+                expect(lookupObject).not.toHaveBeenCalledWith(
+                    new URL(parentUrl),
+                    expect.anything(),
+                );
             });
         });
 
