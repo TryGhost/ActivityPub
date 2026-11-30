@@ -38,6 +38,7 @@ describe('PostService', () => {
             imageStorageService as unknown as ImageStorageService,
             {} as ModerationService,
             {} as Logger,
+            {} as TagPageService,
         );
 
         const result = await postService.createNote(
