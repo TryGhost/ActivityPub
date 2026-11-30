@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import doSanitizeHtml from 'sanitize-html';
 
@@ -52,6 +52,97 @@ describe('sanitizeHtml', () => {
         // Restore the mock for subsequent tests
         vi.doMock('sanitize-html');
         vi.resetModules();
+    });
+});
+
+describe('sanitizeProfileHtml', () => {
+    let sanitizeProfileHtml: (content: string) => string;
+
+    beforeEach(async () => {
+        vi.doUnmock('sanitize-html');
+        vi.resetModules();
+
+        ({ sanitizeProfileHtml } = await import('./html'));
+    });
+
+    afterEach(() => {
+        vi.doMock('sanitize-html');
+        vi.resetModules();
+    });
+
+    it('should do nothing if content is empty', () => {
+        expect(sanitizeProfileHtml('')).toEqual('');
+    });
+
+    it('should keep text, line breaks and basic formatting', () => {
+        const content =
+            '<p>Hello <strong>world</strong><br />second <em>line</em></p>';
+
+        expect(sanitizeProfileHtml(content)).toEqual(content);
+    });
+
+    it('should force links to open safely in a new tab', () => {
+        expect(
+            sanitizeProfileHtml(
+                '<a href="https://example.com/me" rel="me">example.com/me</a>',
+            ),
+        ).toEqual(
+            '<a href="https://example.com/me" rel="nofollow noopener noreferrer" target="_blank">example.com/me</a>',
+        );
+    });
+
+    it.each([
+        'javascript:alert(1)',
+        'data:text/html,<script>alert(1)</script>',
+        '//example.com/protocol-relative',
+    ])('should remove the href %s', (href) => {
+        expect(sanitizeProfileHtml(`<a href="${href}">link</a>`)).toEqual(
+            '<a rel="nofollow noopener noreferrer" target="_blank">link</a>',
+        );
+    });
+
+    it('should only keep the classes used to display fediverse links', () => {
+        expect(
+            sanitizeProfileHtml(
+                '<a href="https://example.com" class="mention other"><span class="invisible other">https://</span><span class="ellipsis">example.com</span></a>',
+            ),
+        ).toEqual(
+            '<a href="https://example.com" class="mention" rel="nofollow noopener noreferrer" target="_blank"><span class="invisible">https://</span><span class="ellipsis">example.com</span></a>',
+        );
+    });
+
+    it('should remove style, id and event handler attributes', () => {
+        expect(
+            sanitizeProfileHtml(
+                '<p id="intro" style="color:red" onclick="alert(1)">Hello</p>',
+            ),
+        ).toEqual('<p>Hello</p>');
+    });
+
+    it.each([
+        '<script>alert(1)</script>',
+        '<script src="https://platform.twitter.com/widgets.js"></script>',
+        '<style>p{color:red}</style>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><style>p{color:red}</style></svg>',
+        '<img src="x" onerror="alert(1)">',
+        '<iframe src="https://example.com"></iframe>',
+        '<input type="hidden" name="a" value="b">',
+        '<button type="submit" formaction="/example"></button>',
+        '<form action="/example" method="post"></form>',
+    ])('should remove %s entirely', (content) => {
+        expect(sanitizeProfileHtml(content)).toEqual('');
+    });
+
+    it('should remove disallowed elements along with their children', () => {
+        const content = [
+            '<svg xmlns="http://www.w3.org/2000/svg"><style>p{color:red}</style></svg>',
+            '<form action="/example" method="post">',
+            '<input type="hidden" name="a" value="b">',
+            '<button type="submit"></button>',
+            '</form>',
+        ].join('');
+
+        expect(sanitizeProfileHtml(content)).toEqual('');
     });
 });
 
