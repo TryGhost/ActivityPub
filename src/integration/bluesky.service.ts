@@ -746,8 +746,14 @@ export class BlueskyService {
         const candidates = getDomainHandleCandidates(account);
 
         // The account already uses one of the domains, eg one set up by hand
-        // or kept from before a domain change and back
-        const inUse = candidates.find((domain) => domain === currentHandle);
+        // or kept from before a domain change and back. A site on `www.` is
+        // never given its `www.` host, but keeps it when Bluesky sharing is
+        // set up again with it; only asking for the domain handle moves it
+        // to the root domain
+        const kept = automatic
+            ? [...candidates, account.apId.hostname.toLowerCase()]
+            : candidates;
+        const inUse = kept.find((domain) => domain === currentHandle);
 
         if (inUse) {
             await this.updateDomainHandleIf(account, expected, {
@@ -785,6 +791,12 @@ export class BlueskyService {
                 'Domain handle {domain} unavailable for account {id}: {reason}',
                 { id: account.id, ...failure },
             );
+
+            // A domain handle in use stays as it is, so a failed move to
+            // another domain doesn't leave the account without a handle
+            if (expected.domain_handle_status === 'active') {
+                return;
+            }
 
             await this.updateDomainHandleIf(account, expected, {
                 domain_handle: failure.domain,

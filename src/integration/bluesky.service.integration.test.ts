@@ -1308,6 +1308,28 @@ describe('BlueskyService', () => {
             );
         });
 
+        it('should keep the www host for a site on www that already uses it', async () => {
+            const [wwwAccount] = await fixtureManager.createInternalAccount(
+                null,
+                'www.example-www-kept.com',
+            );
+            account = wwwAccount;
+
+            await enableNewIntegration();
+
+            vi.mocked(blueskyApiClient.getProfile).mockResolvedValue(
+                ok({ did, handle: 'www.example-www-kept.com' }),
+            );
+
+            await blueskyService.confirmHandleForAccount(account);
+
+            const row = await getRow();
+            expect(row.domain_handle).toBe('www.example-www-kept.com');
+            expect(row.domain_handle_status).toBe('active');
+            expect(fedifyContext.sendActivity).not.toHaveBeenCalled();
+            expect(atprotoHandleResolver.resolveDns).not.toHaveBeenCalled();
+        });
+
         it('should mark the domain handle as active without a message when the account already uses it', async () => {
             await enableNewIntegration();
 
@@ -1683,6 +1705,73 @@ describe('BlueskyService', () => {
                 },
             });
             expect(fedifyContext.sendActivity).toHaveBeenCalledTimes(1);
+        });
+
+        describe('for a site on www using its www host', () => {
+            let account: Account;
+
+            beforeEach(async () => {
+                [account] = await fixtureManager.createInternalAccount(
+                    null,
+                    'www.example-www-move.com',
+                );
+
+                await fixtureManager.enableBlueskyIntegration(
+                    account,
+                    true,
+                    'www.example-www-move.com',
+                    {
+                        did,
+                        domain_handle: 'www.example-www-move.com',
+                        domain_handle_status: 'active',
+                        domain_handle_automatic: true,
+                    },
+                );
+
+                vi.mocked(blueskyApiClient.getProfile).mockResolvedValue(
+                    ok({ did, handle: 'www.example-www-move.com' }),
+                );
+            });
+
+            it('should move the handle to the root domain', async () => {
+                vi.mocked(atprotoHandleResolver.resolveDns).mockResolvedValue(
+                    ok([]),
+                );
+                vi.mocked(atprotoHandleResolver.resolveHttps)
+                    .mockResolvedValueOnce(null)
+                    .mockResolvedValueOnce(did);
+
+                await blueskyService.useDomainHandleForAccount(account);
+
+                const row = await client('bluesky_integration_account_handles')
+                    .where('account_id', account.id)
+                    .first();
+                expect(row.domain_handle).toBe('example-www-move.com');
+                expect(row.domain_handle_status).toBe('claiming');
+                expect(fedifyContext.sendActivity).toHaveBeenCalledTimes(1);
+            });
+
+            it('should keep the www host when the root domain is taken', async () => {
+                vi.mocked(atprotoHandleResolver.resolveDns).mockResolvedValue(
+                    ok(['did:plc:someoneelse']),
+                );
+
+                await blueskyService.useDomainHandleForAccount(account);
+
+                const row = await client('bluesky_integration_account_handles')
+                    .where('account_id', account.id)
+                    .first();
+                expect(row.domain_handle).toBe('www.example-www-move.com');
+                expect(row.domain_handle_status).toBe('active');
+                expect(row.domain_handle_reason).toBeNull();
+                expect(fedifyContext.sendActivity).not.toHaveBeenCalled();
+                expect(
+                    await blueskyService.getDomainHandleDid(
+                        account,
+                        'www.example-www-move.com',
+                    ),
+                ).toBe(did);
+            });
         });
 
         it('should claim the domain handle for an account that enabled Bluesky sharing before domain handles existed', async () => {
