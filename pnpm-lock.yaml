@@ -319,8 +319,8 @@ importers:
         specifier: 0.28.2
         version: 0.28.2
       nock:
-        specifier: 15.0.6
-        version: 15.0.6(supports-color@11.0.0)
+        specifier: 15.0.7
+        version: 15.0.7(supports-color@11.0.0)
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -2934,8 +2934,8 @@ packages:
     cpu: [x64, arm64]
     os: [win32]
 
-  nock@15.0.6:
-    resolution: {integrity: sha512-eyOJ1wemcgJZ+PQC3lecfF3gQc2SAmGlQ4mHGfFXcOa/+7v0qjnX+ft/NV2F+4vCwzkXZqik3gS6ZIjh+QcigQ==}
+  nock@15.0.7:
+    resolution: {integrity: sha512-BH7UHCRo/zHX0PT0oyz6RH0KZwkYo6TiSF5eJ3gg8lrvtSW6aKiNAXTmWUbHxmjMfvvrTT0ygl7/WM15XoAthg==}
     engines: {node: '>=22.20.0'}
 
   node-domexception@1.0.0:
@@ -6365,7 +6365,7 @@ snapshots:
   napi-windows-process-start-time@0.1.0:
     optional: true
 
-  nock@15.0.6(supports-color@11.0.0):
+  nock@15.0.7(supports-color@11.0.0):
     dependencies:
       '@mswjs/interceptors': 0.45.14(supports-color@11.0.0)
     transitivePeerDependencies:
