@@ -1282,7 +1282,7 @@ describe('BlueskyService', () => {
             expect(await getSentDms()).toEqual([`username ${domain}`]);
         });
 
-        it('should fall back to the www host when the root domain is taken', async () => {
+        it('should not fall back to the www host when the root domain is taken', async () => {
             const [wwwAccount] = await fixtureManager.createInternalAccount(
                 null,
                 'www.example-www.com',
@@ -1299,36 +1299,13 @@ describe('BlueskyService', () => {
             await blueskyService.confirmHandleForAccount(account);
 
             const row = await getRow();
-            expect(row.domain_handle).toBe('www.example-www.com');
-            expect(row.domain_handle_status).toBe('claiming');
-            expect(await getSentDms()).toEqual([
-                'username www.example-www.com',
-            ]);
-        });
-
-        it('should report why the root domain is unavailable when no domain can be used', async () => {
-            const [wwwAccount] = await fixtureManager.createInternalAccount(
-                null,
-                'www.example-none.com',
-            );
-            account = wwwAccount;
-
-            await enableNewIntegration();
-
-            vi.mocked(atprotoHandleResolver.resolveDns).mockImplementation(
-                async (candidate) =>
-                    ok(candidate === 'example-none.com' ? [otherDid] : []),
-            );
-            vi.mocked(atprotoHandleResolver.resolveHttps)
-                .mockReset()
-                .mockResolvedValue(null);
-
-            await blueskyService.confirmHandleForAccount(account);
-
-            const row = await getRow();
-            expect(row.domain_handle).toBe('example-none.com');
+            expect(row.domain_handle).toBe('example-www.com');
             expect(row.domain_handle_status).toBe('unavailable');
             expect(row.domain_handle_reason).toBe('taken');
+            expect(fedifyContext.sendActivity).not.toHaveBeenCalled();
+            expect(atprotoHandleResolver.resolveDns).not.toHaveBeenCalledWith(
+                'www.example-www.com',
+            );
         });
 
         it('should mark the domain handle as active without a message when the account already uses it', async () => {
@@ -1934,7 +1911,7 @@ describe('BlueskyService', () => {
             });
         });
 
-        it('should report the www host when the root domain is taken, as a claim would use it', async () => {
+        it('should report the root domain as taken for a site on www, without offering the www host', async () => {
             [account] = await fixtureManager.createInternalAccount(
                 null,
                 'www.example-check.com',
@@ -1952,38 +1929,32 @@ describe('BlueskyService', () => {
                 await blueskyService.checkDomainHandleForAccount(account);
 
             expect(getValue(result as Ok<unknown>)).toEqual({
-                domain: 'www.example-check.com',
-                available: true,
-                reason: null,
+                domain: 'example-check.com',
+                available: false,
+                reason: 'taken',
             });
         });
 
-        it('should report why the root domain cannot be used when no domain can', async () => {
+        it('should offer the root domain to a site on www whose handle is still the www host', async () => {
             [account] = await fixtureManager.createInternalAccount(
                 null,
-                'www.example-check-none.com',
+                'www.example-check-upgrade.com',
             );
-            defaultHandle = `${account.username}.example-check-none.com.ap.brid.gy`;
 
-            await enableIntegration();
-
-            serve({ now: null, onceClaimed: null });
-            vi.mocked(atprotoHandleResolver.resolveDns).mockImplementation(
-                async (candidate) =>
-                    ok(
-                        candidate === 'example-check-none.com'
-                            ? [otherDid]
-                            : [],
-                    ),
+            await fixtureManager.enableBlueskyIntegration(
+                account,
+                true,
+                'www.example-check-upgrade.com',
+                { did },
             );
 
             const result =
                 await blueskyService.checkDomainHandleForAccount(account);
 
             expect(getValue(result as Ok<unknown>)).toEqual({
-                domain: 'example-check-none.com',
-                available: false,
-                reason: 'taken',
+                domain: 'example-check-upgrade.com',
+                available: true,
+                reason: null,
             });
         });
 
