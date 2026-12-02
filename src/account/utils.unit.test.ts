@@ -8,6 +8,7 @@ import {
     getStoredAccountHandleHost,
     mapActorToExternalAccountData,
     normalizeWebfingerHost,
+    sanitizeCustomFields,
 } from '@/account/utils';
 
 describe('mapActorToExternalAccountData', () => {
@@ -71,6 +72,136 @@ describe('mapActorToExternalAccountData', () => {
                 publicKeyPem: 'publicKeyPem',
             }),
         });
+    });
+});
+
+describe('mapActorToExternalAccountData sanitization', () => {
+    function buildActor(overrides: Record<string, unknown>) {
+        return {
+            id: new URL('https://example.com/users/example'),
+            preferredUsername: 'example',
+            name: 'Example',
+            summary: null,
+            url: new URL('https://example.com/users/example'),
+            getIcon: vi.fn().mockResolvedValue(null),
+            getImage: vi.fn().mockResolvedValue(null),
+            getAttachments: vi.fn().mockImplementation(async function* () {}),
+            getPublicKey: vi.fn().mockResolvedValue(null),
+            inboxId: new URL('https://example.com/inbox/example'),
+            ...overrides,
+        } as unknown as Actor;
+    }
+
+    it('should sanitize the bio', async () => {
+        const result = await mapActorToExternalAccountData(
+            buildActor({
+                summary:
+                    '<p>Hello</p><form action="/example" method="post"><button type="submit"></button></form>',
+            }),
+        );
+
+        expect(result.bio).toBe('<p>Hello</p>');
+    });
+
+    it('should sanitize custom field values', async () => {
+        const result = await mapActorToExternalAccountData(
+            buildActor({
+                getAttachments: vi.fn().mockImplementation(async function* () {
+                    yield new PropertyValue({
+                        name: 'Website',
+                        value: '<a href="https://example.com">example.com</a><style>a{color:red}</style>',
+                    });
+                    yield new PropertyValue({
+                        name: 'Other',
+                        value: '<form action="/example" method="post"><input type="hidden" name="a" value="b"></form>',
+                    });
+                }),
+            }),
+        );
+
+        expect(result.custom_fields).toEqual({
+            Website:
+                '<a href="https://example.com" rel="nofollow noopener noreferrer" target="_blank">example.com</a>',
+        });
+    });
+
+    it('should drop profile, avatar and banner URLs that are not http(s)', async () => {
+        const result = await mapActorToExternalAccountData(
+            buildActor({
+                url: new URL('javascript:alert(1)'),
+                getIcon: vi.fn().mockResolvedValue({
+                    url: new URL('data:image/svg+xml,<svg></svg>'),
+                }),
+                getImage: vi.fn().mockResolvedValue({
+                    url: new URL('javascript:alert(1)'),
+                }),
+            }),
+        );
+
+        expect(result.url).toBeNull();
+        expect(result.avatar_url).toBeNull();
+        expect(result.banner_image_url).toBeNull();
+    });
+});
+
+describe('sanitizeCustomFields', () => {
+    it('should return an empty object when there are no custom fields', () => {
+        expect(sanitizeCustomFields(null)).toEqual({});
+        expect(sanitizeCustomFields(undefined)).toEqual({});
+    });
+
+    it('should keep plain text and link values', () => {
+        expect(
+            sanitizeCustomFields({
+                Location: 'Somewhere',
+                Website: '<a href="https://example.com">example.com</a>',
+            }),
+        ).toEqual({
+            Location: 'Somewhere',
+            Website:
+                '<a href="https://example.com" rel="nofollow noopener noreferrer" target="_blank">example.com</a>',
+        });
+    });
+
+    it('should drop fields whose value is empty once sanitized', () => {
+        expect(
+            sanitizeCustomFields({
+                Other: '<form action="/example" method="post"><button type="submit"></button></form>',
+            }),
+        ).toEqual({});
+    });
+
+    it('should drop fields whose name or value is too long', () => {
+        expect(
+            sanitizeCustomFields({
+                ['n'.repeat(256)]: 'value',
+                Oversized: 'v'.repeat(2049),
+                Kept: 'v'.repeat(2048),
+            }),
+        ).toEqual({
+            Kept: 'v'.repeat(2048),
+        });
+    });
+
+    it('should keep at most 20 fields', () => {
+        const fields = Object.fromEntries(
+            Array.from({ length: 25 }, (_, i) => [`field-${i}`, `value-${i}`]),
+        );
+
+        const result = sanitizeCustomFields(fields);
+
+        expect(Object.keys(result)).toHaveLength(20);
+        expect(result['field-19']).toBe('value-19');
+        expect(result['field-20']).toBeUndefined();
+    });
+
+    it('should ignore values that are not strings', () => {
+        expect(
+            sanitizeCustomFields({
+                Valid: 'value',
+                Invalid: { nested: 'value' },
+            } as unknown as Record<string, string>),
+        ).toEqual({ Valid: 'value' });
     });
 });
 

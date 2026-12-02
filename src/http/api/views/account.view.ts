@@ -2,11 +2,16 @@ import { type Actor, type Collection, isActor } from '@fedify/vocab';
 import type { Knex } from 'knex';
 
 import type { Account } from '@/account/account.entity';
-import { getAccountHandle, getAccountHandleHost } from '@/account/utils';
+import {
+    getAccountHandle,
+    getAccountHandleHost,
+    sanitizeCustomFields,
+} from '@/account/utils';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { getError, getValue, isError } from '@/core/result';
+import { parseHttpURL } from '@/core/url';
 import { getAttachments, getHandle } from '@/helpers/activitypub/actor';
-import { sanitizeHtml } from '@/helpers/html';
+import { sanitizeProfileHtml } from '@/helpers/html';
 import type { AccountDTO, AccountDTOWithBluesky } from '@/http/api/types';
 import {
     type DomainHandle,
@@ -29,6 +34,24 @@ interface ViewContext {
      * When false or undefined, counts will be returned as 0
      */
     includeCounts?: boolean;
+}
+
+interface StoredAccountData {
+    id: AccountDTO['id'];
+    username: string;
+    name: string;
+    bio: string | null;
+    avatar_url: string | null;
+    banner_image_url: string | null;
+    url: string | null;
+    custom_fields: Record<string, string> | null;
+    ap_id: string;
+    webfinger_host: string | null;
+    post_count?: number;
+    like_count?: number;
+    repost_count?: number;
+    following_count?: number;
+    follower_count?: number;
 }
 
 export class AccountView {
@@ -91,30 +114,12 @@ export class AccountView {
         }
 
         return {
-            id: accountData.id,
-            apId: accountData.ap_id,
-            name: accountData.name,
-            handle: getAccountHandle(
-                getAccountHandleHost({
-                    apId: new URL(accountData.ap_id),
-                    webfingerHost: accountData.webfinger_host,
-                }),
-                accountData.username,
-            ),
-            bio: sanitizeHtml(accountData.bio || ''),
-            url: accountData.url,
-            avatarUrl: accountData.avatar_url || '',
-            bannerImageUrl: accountData.banner_image_url || '',
-            customFields: accountData.custom_fields || {},
-            postCount:
-                (accountData.post_count ?? 0) + (accountData.repost_count ?? 0),
-            likedCount: accountData.like_count ?? 0,
-            followingCount: accountData.following_count ?? 0,
-            followerCount: accountData.follower_count ?? 0,
-            followedByMe,
-            followsMe,
-            blockedByMe,
-            domainBlockedByMe,
+            ...this.mapStoredAccount(accountData, {
+                followedByMe,
+                followsMe,
+                blockedByMe,
+                domainBlockedByMe,
+            }),
             ...(shouldIncludeBlueskyIntegrationData
                 ? {
                       blueskyEnabled,
@@ -191,32 +196,12 @@ export class AccountView {
                 ));
         }
 
-        return {
-            id: accountData.id,
-            apId: accountData.ap_id,
-            name: accountData.name,
-            handle: getAccountHandle(
-                getAccountHandleHost({
-                    apId: new URL(accountData.ap_id),
-                    webfingerHost: accountData.webfinger_host,
-                }),
-                accountData.username,
-            ),
-            bio: sanitizeHtml(accountData.bio || ''),
-            url: accountData.url,
-            avatarUrl: accountData.avatar_url || '',
-            bannerImageUrl: accountData.banner_image_url || '',
-            customFields: accountData.custom_fields || {},
-            postCount:
-                (accountData.post_count ?? 0) + (accountData.repost_count ?? 0),
-            likedCount: accountData.like_count ?? 0,
-            followingCount: accountData.following_count ?? 0,
-            followerCount: accountData.follower_count ?? 0,
+        return this.mapStoredAccount(accountData, {
             followedByMe,
             followsMe,
             blockedByMe,
             domainBlockedByMe,
-        };
+        });
     }
 
     /**
@@ -301,22 +286,18 @@ export class AccountView {
             apId: actor.id?.toString() || '',
             name: actor.name?.toString() || '',
             handle,
-            bio: sanitizeHtml(actor.summary?.toString() || ''),
-            url: actor.url?.toString() || '',
+            bio: sanitizeProfileHtml(actor.summary?.toString() || ''),
+            url: parseHttpURL(actor.url?.toString())?.href ?? '',
             avatarUrl: icon?.url?.toString() || '',
             bannerImageUrl: image?.url?.toString() || '',
-            customFields: await (async () => {
-                const attachments = await getAttachments(actor, {
-                    sanitizeValue: (value: string) => sanitizeHtml(value),
-                });
-                return attachments.reduce(
-                    (acc: { [key: string]: string }, attachment) => {
-                        acc[attachment.name] = attachment.value;
-                        return acc;
-                    },
-                    {},
-                );
-            })(),
+            customFields: sanitizeCustomFields(
+                Object.fromEntries(
+                    (await getAttachments(actor)).map((attachment) => [
+                        attachment.name,
+                        attachment.value,
+                    ]),
+                ),
+            ),
             postCount: postCount,
             likedCount: likedPostCount,
             followingCount: followingCount,
@@ -325,6 +306,38 @@ export class AccountView {
             followsMe,
             blockedByMe,
             domainBlockedByMe,
+        };
+    }
+
+    private mapStoredAccount(
+        accountData: StoredAccountData,
+        relationship: Pick<
+            AccountDTO,
+            'followedByMe' | 'followsMe' | 'blockedByMe' | 'domainBlockedByMe'
+        >,
+    ): AccountDTO {
+        return {
+            id: accountData.id,
+            apId: accountData.ap_id,
+            name: accountData.name,
+            handle: getAccountHandle(
+                getAccountHandleHost({
+                    apId: new URL(accountData.ap_id),
+                    webfingerHost: accountData.webfinger_host,
+                }),
+                accountData.username,
+            ),
+            bio: sanitizeProfileHtml(accountData.bio || ''),
+            url: parseHttpURL(accountData.url)?.href ?? null,
+            avatarUrl: accountData.avatar_url || '',
+            bannerImageUrl: accountData.banner_image_url || '',
+            customFields: sanitizeCustomFields(accountData.custom_fields),
+            postCount:
+                (accountData.post_count ?? 0) + (accountData.repost_count ?? 0),
+            likedCount: accountData.like_count ?? 0,
+            followingCount: accountData.following_count ?? 0,
+            followerCount: accountData.follower_count ?? 0,
+            ...relationship,
         };
     }
 

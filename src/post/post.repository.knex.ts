@@ -82,6 +82,8 @@ export interface Outbox {
     items: {
         post: Post;
         type: OutboxType;
+        /** The post a reply answers; null for anything else */
+        inReplyTo: URL | null;
     }[];
     nextCursor: string | null;
 }
@@ -1158,13 +1160,19 @@ export class KnexPostRepository {
                 'sites.host as site_host',
                 'outboxes.outbox_type',
                 'outboxes.published_at as outbox_published_at',
+                'parent_post.ap_id as parent_post_ap_id',
             )
             .join('posts', 'outboxes.post_id', 'posts.id')
             .join('accounts', 'accounts.id', 'posts.author_id')
             .leftJoin('users', 'users.account_id', 'accounts.id')
             .leftJoin('sites', 'sites.id', 'users.site_id')
+            // A reply's Create names the post it answers
+            .leftJoin(
+                'posts as parent_post',
+                'parent_post.id',
+                'posts.in_reply_to',
+            )
             .where('outboxes.account_id', accountId)
-            .whereNot('outboxes.outbox_type', OutboxType.Reply) // Replies are not included in the outbox, only original posts and reposts
             .modify((query) => {
                 if (cursor) {
                     query.where('outboxes.published_at', '<', cursor);
@@ -1182,15 +1190,17 @@ export class KnexPostRepository {
                 ? lastResult.outbox_published_at.toISOString()
                 : null;
 
-        const outboxItems: {
-            post: Post;
-            type: OutboxType;
-        }[] = [];
+        const outboxItems: Outbox['items'] = [];
         for (const row of paginatedResults) {
             const post = await this.mapRowToPostEntity(row);
+            const type = row.outbox_type as OutboxType;
             outboxItems.push({
                 post,
-                type: row.outbox_type as OutboxType,
+                type,
+                inReplyTo:
+                    type === OutboxType.Reply && row.parent_post_ap_id
+                        ? new URL(row.parent_post_ap_id)
+                        : null,
             });
         }
 
@@ -1203,7 +1213,6 @@ export class KnexPostRepository {
     async getOutboxItemCount(accountId: number): Promise<number> {
         const result = await this.db('outboxes')
             .where('account_id', accountId)
-            .whereNot('outboxes.outbox_type', OutboxType.Reply) // Replies are not included in the outbox, only original posts and reposts
             .count('*', { as: 'count' });
 
         if (!result[0].count) {

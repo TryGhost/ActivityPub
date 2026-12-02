@@ -4,12 +4,53 @@ import { type Actor, PropertyValue } from '@fedify/vocab';
 
 import type { Account } from '@/account/account.entity';
 import type { ExternalAccountData } from '@/account/types';
-import { parseURL } from '@/core/url';
+import { parseHttpURL, parseURL } from '@/core/url';
+import { sanitizeProfileHtml } from '@/helpers/html';
 
 interface PublicKey {
     id: string;
     owner: string;
     publicKeyPem: string;
+}
+
+const MAX_CUSTOM_FIELDS = 20;
+const MAX_CUSTOM_FIELD_NAME_LENGTH = 255;
+const MAX_CUSTOM_FIELD_VALUE_LENGTH = 2048;
+
+/**
+ * Reduce custom fields to what a profile is allowed to display: a bounded
+ * number of fields, each with a bounded name and a value restricted to
+ * profile-safe HTML. Fields that exceed a limit are dropped rather than
+ * truncated, as truncating HTML can leave it malformed
+ *
+ * @param customFields Custom fields as received or stored
+ */
+export function sanitizeCustomFields(
+    customFields: Record<string, string> | null | undefined,
+): Record<string, string> {
+    const sanitized: Record<string, string> = {};
+
+    for (const [name, value] of Object.entries(customFields ?? {})) {
+        if (Object.keys(sanitized).length >= MAX_CUSTOM_FIELDS) {
+            break;
+        }
+
+        if (
+            typeof value !== 'string' ||
+            name.length > MAX_CUSTOM_FIELD_NAME_LENGTH ||
+            value.length > MAX_CUSTOM_FIELD_VALUE_LENGTH
+        ) {
+            continue;
+        }
+
+        const sanitizedValue = sanitizeProfileHtml(value);
+
+        if (name && sanitizedValue) {
+            sanitized[name] = sanitizedValue;
+        }
+    }
+
+    return sanitized;
 }
 
 /**
@@ -20,7 +61,7 @@ interface PublicKey {
 export async function mapActorToExternalAccountData(
     actor: Actor,
 ): Promise<ExternalAccountData> {
-    const customFields: Record<string, string> = {};
+    const receivedCustomFields: Record<string, string> = {};
 
     for await (const attachment of actor.getAttachments()) {
         if (!(attachment instanceof PropertyValue)) {
@@ -31,9 +72,11 @@ export async function mapActorToExternalAccountData(
         const value = attachment.value?.toString() || '';
 
         if (name && value) {
-            customFields[name] = value;
+            receivedCustomFields[name] = value;
         }
     }
+
+    const customFields = sanitizeCustomFields(receivedCustomFields);
 
     let apPublicKey: PublicKey | null = null;
 
@@ -56,10 +99,16 @@ export async function mapActorToExternalAccountData(
     return {
         username: actor.preferredUsername?.toString() ?? '',
         name: actor.name?.toString() ?? null,
-        bio: actor.summary?.toString() ?? null,
-        avatar_url: (await actor.getIcon())?.url?.toString() ?? null,
-        banner_image_url: (await actor.getImage())?.url?.toString() ?? null,
-        url: actor.url?.toString() ?? null,
+        bio: actor.summary
+            ? sanitizeProfileHtml(actor.summary.toString())
+            : null,
+        avatar_url:
+            parseHttpURL((await actor.getIcon())?.url?.toString())?.href ??
+            null,
+        banner_image_url:
+            parseHttpURL((await actor.getImage())?.url?.toString())?.href ??
+            null,
+        url: parseHttpURL(actor.url?.toString())?.href ?? null,
         custom_fields:
             Object.keys(customFields).length > 0 ? customFields : null,
         ap_id: actor.id?.href ?? '',
