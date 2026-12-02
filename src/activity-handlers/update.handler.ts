@@ -71,6 +71,14 @@ export class UpdateHandler {
                         },
                     );
                     return;
+                case 'account-is-internal':
+                    ctx.data.logger.debug(
+                        'Update ignored - internal accounts cannot be updated via federation',
+                        {
+                            apId: updatedActor.id,
+                        },
+                    );
+                    return;
                 default:
                     return exhaustiveCheck(error);
             }
