@@ -266,6 +266,40 @@ describe('HashtagPostsImportService', () => {
             expect(postService.getByApId).toHaveBeenCalledTimes(3);
         });
 
+        it('should import the boosts of the first page when the next page cannot be fetched', async () => {
+            fedifyContextFactory = {
+                getFedifyContext: () => ({
+                    documentLoader: vi
+                        .fn()
+                        .mockRejectedValue(new Error('Network down')),
+                }),
+            } as unknown as FedifyContextFactory;
+
+            vi.mocked(lookupObject).mockResolvedValue(
+                new Person({
+                    id: new URL('https://tags.pub/user/ghost'),
+                    outbox: new OrderedCollection({
+                        id: new URL('https://tags.pub/user/ghost/outbox'),
+                        first: new OrderedCollectionPage({
+                            id: new URL('https://tags.pub/user/ghost/outbox/0'),
+                            items: [getBoost(1)],
+                            next: new URL(
+                                'https://tags.pub/user/ghost/outbox/1',
+                            ),
+                        }),
+                    }),
+                }),
+            );
+
+            await getService('tags.pub').import('ghost');
+
+            expect(
+                vi
+                    .mocked(postService.getByApId)
+                    .mock.calls.map(([apId]) => apId.href),
+            ).toEqual(['https://mastodon.example/statuses/1']);
+        });
+
         it('should look through at most 2 pages, without fetching the next one', async () => {
             const documentLoader = vi.fn();
             fedifyContextFactory = {

@@ -210,7 +210,18 @@ export class HashtagPostsImportService {
                 break;
             }
 
-            page = await page.getNext({ documentLoader });
+            // Keep the boosts already collected when a later page can't be
+            // fetched, so one transient failure doesn't drop the whole import
+            try {
+                page = await page.getNext({ documentLoader });
+            } catch (error) {
+                this.logging.info(
+                    'Could not fetch page {page} of the outbox of {actor}: {error}',
+                    { page: pages + 1, actor: actor.id?.href, error },
+                );
+
+                break;
+            }
         }
 
         return postApIds;
