@@ -2,6 +2,7 @@ import type { KvKey, KvStore } from '@fedify/fedify';
 import {
     type Actor,
     Announce,
+    CollectionPage,
     isActor,
     lookupObject,
     Undo,
@@ -179,7 +180,9 @@ export class HashtagPostsImportService {
         const undoneBoostIds = new Set<string>();
 
         const outbox = await actor.getOutbox({ documentLoader });
-        let page = await outbox?.getFirst({ documentLoader });
+        // Some services (including tags.pub) put items directly in the
+        // outbox rather than exposing a separate first page.
+        let page = (await outbox?.getFirst({ documentLoader })) ?? outbox;
 
         for (let pages = 1; page; pages++) {
             for await (const item of page.getItems({ documentLoader })) {
@@ -203,7 +206,7 @@ export class HashtagPostsImportService {
                 }
             }
 
-            if (pages >= this.pageLimit) {
+            if (pages >= this.pageLimit || !(page instanceof CollectionPage)) {
                 break;
             }
 
