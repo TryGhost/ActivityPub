@@ -3,7 +3,7 @@ import z from 'zod';
 
 import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import { error, ok, type Result } from '@/core/result';
-import { normalizePlainText } from '@/helpers/html';
+import { normalizePlainText, sanitizeHtmlForInline } from '@/helpers/html';
 import type { PostDTO } from '@/http/api/types';
 import { PostType } from '@/post/post.entity';
 
@@ -74,7 +74,11 @@ export class ReplyChainView {
 
     constructor(private readonly db: Knex) {}
 
-    private mapToPostDTO(result: PostRow, contextAccountId: number): PostDTO {
+    private mapToPostDTO(
+        result: PostRow,
+        contextAccountId: number,
+        sanitize: (content: string) => string = sanitizeHtmlForInline,
+    ): PostDTO {
         // If the post is deleted, return it as a tombstone
         if (result.post_deleted_at !== null) {
             return {
@@ -125,7 +129,7 @@ export class ReplyChainView {
             summary: result.post_summary ?? null,
             sensitive: Boolean(result.post_sensitive),
             contentWarning: result.post_content_warning ?? null,
-            content: result.post_content ?? '',
+            content: sanitize(result.post_content ?? ''),
             url: result.post_url,
             featureImageUrl: result.post_image_url ?? null,
             publishedAt: result.post_published_at,
@@ -377,10 +381,15 @@ export class ReplyChainView {
         return childrenRows.map(PostRowSchema.parse);
     }
 
+    /**
+     * @param forReader Return an article's content as stored, for the Social
+     * Web reader to render in its iframe
+     */
     public async getReplyChain(
         accountId: number,
         postApId: URL,
         cursor?: string,
+        forReader = false,
     ): Promise<Result<ReplyChain, ReplyChainError>> {
         const selectPostRow = this.selectPostRow(accountId);
         const exists = await selectPostRow(
@@ -442,7 +451,13 @@ export class ReplyChainView {
                 ),
                 hasMore: !!ancestors[0]?.post_in_reply_to,
             },
-            post: this.mapToPostDTO(currentPost, accountId),
+            post: this.mapToPostDTO(
+                currentPost,
+                accountId,
+                forReader && currentPost.post_type === PostType.Article
+                    ? (content) => content
+                    : sanitizeHtmlForInline,
+            ),
             children,
             next: hasMoreChildren
                 ? children[children.length - 1].post.publishedAt.toISOString()

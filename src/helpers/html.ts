@@ -1,7 +1,25 @@
 import { htmlToText } from 'html-to-text';
 import doSanitizeHtml from 'sanitize-html';
 
-export function sanitizeHtml(content: string): string {
+const PIXEL_SIZE = /^\d{1,3}px$/;
+
+/**
+ * Sanitizes post content for storage. The result is only safe to render in an
+ * isolated document, such as the article body in the Social Web reader
+ */
+export function sanitizeHtmlForStorage(content: string): string {
+    return sanitizePostHtml(content, false);
+}
+
+/**
+ * Sanitizes post content that is rendered inline in the Social Web UI, such as
+ * in feeds, notifications and threads
+ */
+export function sanitizeHtmlForInline(content: string): string {
+    return sanitizePostHtml(content, true);
+}
+
+function sanitizePostHtml(content: string, strict: boolean): string {
     if (!content) {
         return content;
     }
@@ -107,12 +125,22 @@ export function sanitizeHtml(content: string): string {
             'noscript',
             'marquee',
         ],
-        allowedClasses: {
-            '*': false,
-        },
+        allowedClasses: strict
+            ? {
+                  a: ['mention', 'hashtag', 'u-url'],
+                  span: ['invisible', 'ellipsis', 'h-card'],
+              }
+            : {
+                  '*': false,
+              },
+        allowedStyles: strict
+            ? { img: { width: [PIXEL_SIZE], height: [PIXEL_SIZE] } }
+            : undefined,
         allowedAttributes: {
             // Global attributes
-            '*': ['id', 'class', 'title', 'lang', 'dir', 'tabindex', 'style'],
+            '*': strict
+                ? ['title', 'lang', 'dir', 'tabindex']
+                : ['id', 'class', 'title', 'lang', 'dir', 'tabindex', 'style'],
 
             // Specific HTML elements
             a: [
@@ -132,6 +160,7 @@ export function sanitizeHtml(content: string): string {
                 'width',
                 'height',
                 'loading',
+                ...(strict ? ['style'] : []),
             ],
             audio: ['src', 'autoplay', 'controls', 'loop', 'muted', 'preload'],
             video: [

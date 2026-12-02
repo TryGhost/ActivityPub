@@ -120,6 +120,12 @@ reference for the internal name. E.g. the field is `aliases` internally
 (`account_aliases.ap_id` column) and Fedify emits `alsoKnownAs` in JSON-LD via
 the `aliases:` constructor key — not `alsoKnownAs` everywhere.
 
+**Post content returned by the API must go through `sanitizeHtmlForInline`**
+(`src/helpers/html.ts`). Stored content is only sanitised with
+`sanitizeHtmlForStorage`, which keeps styles and classes that Social Web only
+renders inside the reader's iframe. The only exception is an article's content
+in a reply chain requested with `format=reader`.
+
 ## Architecture
 
 Domain-Driven, CQRS-inspired. Full rationale in `/adr`; the non-obvious rules:

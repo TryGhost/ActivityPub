@@ -1,6 +1,6 @@
 import type { Account } from '@/account/account.entity';
 import { getAccountHandle, getAccountHandleHost } from '@/account/utils';
-import { normalizePlainText } from '@/helpers/html';
+import { normalizePlainText, sanitizeHtmlForInline } from '@/helpers/html';
 import type { AuthorDTO, PostDTO } from '@/http/api/types';
 import type { Post } from '@/post/post.entity';
 
@@ -47,7 +47,7 @@ export function postToDTO(
         summary: post.summary ?? null,
         sensitive: post.sensitive,
         contentWarning: post.contentWarning ?? null,
-        content: post.content ?? '',
+        content: sanitizeHtmlForInline(post.content ?? ''),
         url: post.url.href,
         featureImageUrl: post.imageUrl?.href ?? null,
         publishedAt: post.publishedAt,

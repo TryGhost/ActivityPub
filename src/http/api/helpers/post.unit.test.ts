@@ -97,6 +97,23 @@ describe('postToPostDTO', () => {
         expect(dto.content).toEqual('Test content');
     });
 
+    it('should sanitize content for inline rendering', async () => {
+        const author = await createAuthor();
+
+        const post = Post.createFromData(author, {
+            type: PostType.Article,
+            title: 'Test Article',
+            content:
+                '<p id="intro" class="lead" style="color:red"><a href="https://example.com" class="button">link</a></p>',
+        });
+
+        const dto = postToDTO(post);
+
+        expect(dto.content).toEqual(
+            '<p><a href="https://example.com">link</a></p>',
+        );
+    });
+
     it('should sanitize HTML in title values', async () => {
         const author = await createAuthor();
 

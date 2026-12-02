@@ -30,7 +30,7 @@ vi.mock('@fedify/vocab', () => ({
 
 // Mock the content helpers
 vi.mock('@/helpers/html', () => ({
-    sanitizeHtml: vi.fn((content: string) => `${content} [sanitized]`),
+    sanitizeHtmlForInline: vi.fn((content: string) => `${content} [sanitized]`),
     normalizePlainText: vi.fn((content: string) => content),
 }));
 
@@ -707,7 +707,7 @@ describe('Account Posts View', () => {
         };
         let isActor: ReturnType<typeof vi.fn>;
         let lookupObject: ReturnType<typeof vi.fn>;
-        let sanitizeHtml: ReturnType<typeof vi.fn>;
+        let sanitizeHtmlForInline: ReturnType<typeof vi.fn>;
         let ContentPreparer: {
             updateMentions: ReturnType<typeof vi.fn>;
         };
@@ -725,8 +725,11 @@ describe('Account Posts View', () => {
             lookupObject = (
                 fedifyModule as { lookupObject: typeof lookupObject }
             ).lookupObject;
-            sanitizeHtml = (htmlModule as { sanitizeHtml: typeof sanitizeHtml })
-                .sanitizeHtml;
+            sanitizeHtmlForInline = (
+                htmlModule as {
+                    sanitizeHtmlForInline: typeof sanitizeHtmlForInline;
+                }
+            ).sanitizeHtmlForInline;
             ContentPreparer = (
                 contentModule as { ContentPreparer: typeof ContentPreparer }
             ).ContentPreparer;
@@ -1630,7 +1633,9 @@ describe('Account Posts View', () => {
                 content: '<p>Hello @user</p> [sanitized] [mentions updated]',
             });
 
-            expect(sanitizeHtml).toHaveBeenCalledWith('<p>Hello @user</p>');
+            expect(sanitizeHtmlForInline).toHaveBeenCalledWith(
+                '<p>Hello @user</p>',
+            );
             expect(ContentPreparer.updateMentions).toHaveBeenCalledWith(
                 '<p>Hello @user</p> [sanitized]',
                 expect.arrayContaining([

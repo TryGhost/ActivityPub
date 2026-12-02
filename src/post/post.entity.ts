@@ -6,7 +6,7 @@ import type { Account } from '@/account/account.entity';
 import { BaseEntity } from '@/core/base.entity';
 import { error, ok, type Result } from '@/core/result';
 import { parseURL } from '@/core/url';
-import { normalizePlainText, sanitizeHtml } from '@/helpers/html';
+import { normalizePlainText, sanitizeHtmlForStorage } from '@/helpers/html';
 import { ContentPreparer, type PrepareContentOptions } from '@/post/content';
 
 /** @see PostSummary.parse to get a branded PostSummary */
@@ -248,7 +248,8 @@ export class Post extends BaseEntity {
         this._summary = summary;
         this._sensitive = sensitive;
         this._contentWarning = contentWarning;
-        this._content = content !== null ? sanitizeHtml(content) : null;
+        this._content =
+            content !== null ? sanitizeHtmlForStorage(content) : null;
         this._imageUrl = imageUrl;
         this._metadata = metadata;
         if (_deleted) {
@@ -317,7 +318,9 @@ export class Post extends BaseEntity {
         this._updateDirty = true;
 
         this._title = Post.normalizeTitle(params.title);
-        this._content = params.content ? sanitizeHtml(params.content) : null;
+        this._content = params.content
+            ? sanitizeHtmlForStorage(params.content)
+            : null;
         this._excerpt = params.excerpt;
         this._summary = params.summary;
         this._imageUrl = params.imageUrl;

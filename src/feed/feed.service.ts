@@ -1,7 +1,7 @@
 import { chunk } from 'es-toolkit';
 import type { Knex } from 'knex';
 
-import { sanitizeHtml } from '@/helpers/html';
+import { sanitizeHtmlForInline } from '@/helpers/html';
 import {
     accountMatchesDomain,
     domainBlockMatchesAccount,
@@ -263,7 +263,9 @@ export class FeedService {
             results: paginatedResults.map((item: BaseGetFeedDataResultRow) => {
                 return {
                     ...item,
-                    post_content: sanitizeHtml(item.post_content ?? ''),
+                    post_content: sanitizeHtmlForInline(
+                        item.post_content ?? '',
+                    ),
                 };
             }),
             nextCursor: hasMore ? lastResult.feed_published_at : null,
@@ -404,7 +406,9 @@ export class FeedService {
             results: paginatedResults.map((item: BaseGetFeedDataResultRow) => {
                 return {
                     ...item,
-                    post_content: sanitizeHtml(item.post_content ?? ''),
+                    post_content: sanitizeHtmlForInline(
+                        item.post_content ?? '',
+                    ),
                 };
             }),
             nextCursor: hasMore ? lastResult.feed_published_at : null,

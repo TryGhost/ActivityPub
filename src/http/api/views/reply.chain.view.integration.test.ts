@@ -4,7 +4,7 @@ import type { Knex } from 'knex';
 
 import { unsafeUnwrap } from '@/core/result';
 import { ReplyChainView } from '@/http/api/views/reply.chain.view';
-import type { Post } from '@/post/post.entity';
+import { type Post, PostType } from '@/post/post.entity';
 import { createTestDb } from '@/test/db';
 import { createFixtureManager, type FixtureManager } from '@/test/fixtures';
 
@@ -70,6 +70,10 @@ async function setupPosts(fixtureManager: FixtureManager) {
         chains,
     };
 }
+
+const STYLED_CONTENT =
+    '<p id="intro" class="lead" style="color:red"><a href="https://example.com" class="button">link</a></p>';
+const INLINE_CONTENT = '<p><a href="https://example.com">link</a></p>';
 
 describe('ReplyChainView', () => {
     let db: Knex;
@@ -458,6 +462,106 @@ describe('ReplyChainView', () => {
                 summary: null,
                 contentWarning: 'Sensitive topic',
             });
+        });
+
+        it('should strictly sanitise notes and replies', async () => {
+            const [viewer] = await fixtureManager.createInternalAccount();
+            const author = await fixtureManager.createExternalAccount();
+
+            const note = await fixtureManager.createPost(author);
+            const reply = await fixtureManager.createPost(author, {
+                inReplyTo: note,
+            });
+
+            await db('posts')
+                .whereIn('id', [note.id, reply.id])
+                .update({ content: STYLED_CONTENT });
+
+            const replyChain = unsafeUnwrap(
+                await new ReplyChainView(db).getReplyChain(
+                    viewer.id,
+                    note.apId,
+                ),
+            );
+
+            expect(replyChain.post.content).toBe(INLINE_CONTENT);
+            expect(replyChain.children[0].post.content).toBe(INLINE_CONTENT);
+        });
+
+        it('should sanitise articles and their replies for inline rendering', async () => {
+            const [viewer] = await fixtureManager.createInternalAccount();
+            const author = await fixtureManager.createExternalAccount();
+
+            const article = await fixtureManager.createPost(author, {
+                type: PostType.Article,
+            });
+            const reply = await fixtureManager.createPost(author, {
+                inReplyTo: article,
+            });
+
+            await db('posts')
+                .whereIn('id', [article.id, reply.id])
+                .update({ content: STYLED_CONTENT });
+
+            const replyChain = unsafeUnwrap(
+                await new ReplyChainView(db).getReplyChain(
+                    viewer.id,
+                    article.apId,
+                ),
+            );
+
+            expect(replyChain.post.content).toBe(INLINE_CONTENT);
+            expect(replyChain.children[0].post.content).toBe(INLINE_CONTENT);
+        });
+
+        it('should return an article as stored for the reader, and sanitise its replies', async () => {
+            const [viewer] = await fixtureManager.createInternalAccount();
+            const author = await fixtureManager.createExternalAccount();
+
+            const article = await fixtureManager.createPost(author, {
+                type: PostType.Article,
+            });
+            const reply = await fixtureManager.createPost(author, {
+                inReplyTo: article,
+            });
+
+            await db('posts')
+                .whereIn('id', [article.id, reply.id])
+                .update({ content: STYLED_CONTENT });
+
+            const replyChain = unsafeUnwrap(
+                await new ReplyChainView(db).getReplyChain(
+                    viewer.id,
+                    article.apId,
+                    undefined,
+                    true,
+                ),
+            );
+
+            expect(replyChain.post.content).toBe(STYLED_CONTENT);
+            expect(replyChain.children[0].post.content).toBe(INLINE_CONTENT);
+        });
+
+        it('should sanitise notes for the reader', async () => {
+            const [viewer] = await fixtureManager.createInternalAccount();
+            const author = await fixtureManager.createExternalAccount();
+
+            const note = await fixtureManager.createPost(author);
+
+            await db('posts')
+                .where({ id: note.id })
+                .update({ content: STYLED_CONTENT });
+
+            const replyChain = unsafeUnwrap(
+                await new ReplyChainView(db).getReplyChain(
+                    viewer.id,
+                    note.apId,
+                    undefined,
+                    true,
+                ),
+            );
+
+            expect(replyChain.post.content).toBe(INLINE_CONTENT);
         });
 
         it('should return deleted posts as tombstones in ancestors', async () => {

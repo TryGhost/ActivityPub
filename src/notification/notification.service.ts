@@ -1,7 +1,7 @@
 import type { Knex } from 'knex';
 
 import { error, ok, type Result } from '@/core/result';
-import { sanitizeHtml } from '@/helpers/html';
+import { sanitizeHtmlForInline } from '@/helpers/html';
 import { accountMatchesDomain } from '@/moderation/domain-blocks';
 import type { ModerationService } from '@/moderation/moderation.service';
 import type { Post } from '@/post/post.entity';
@@ -212,8 +212,10 @@ export class NotificationService {
                 (item: BaseGetNotificationsDataResultRow) => {
                     return {
                         ...item,
-                        post_content: sanitizeHtml(item.post_content ?? ''),
-                        in_reply_to_post_content: sanitizeHtml(
+                        post_content: sanitizeHtmlForInline(
+                            item.post_content ?? '',
+                        ),
+                        in_reply_to_post_content: sanitizeHtmlForInline(
                             item.in_reply_to_post_content ?? '',
                         ),
                     };

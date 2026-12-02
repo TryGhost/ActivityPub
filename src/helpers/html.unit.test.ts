@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import doSanitizeHtml from 'sanitize-html';
 
-import { normalizePlainText, sanitizeHtml } from '@/helpers/html';
+import { normalizePlainText, sanitizeHtmlForStorage } from '@/helpers/html';
 
 vi.mock('sanitize-html');
 
-describe('sanitizeHtml', () => {
+describe('sanitizeHtmlForStorage', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
@@ -17,13 +17,15 @@ describe('sanitizeHtml', () => {
 
         vi.mocked(doSanitizeHtml).mockReturnValue(sanitizedContent);
 
-        expect(sanitizeHtml(unsanitizedContent)).toEqual(sanitizedContent);
+        expect(sanitizeHtmlForStorage(unsanitizedContent)).toEqual(
+            sanitizedContent,
+        );
     });
 
     it('should do nothing if content is empty', () => {
         const content = '';
 
-        expect(sanitizeHtml(content)).toEqual(content);
+        expect(sanitizeHtmlForStorage(content)).toEqual(content);
         expect(doSanitizeHtml).not.toHaveBeenCalled();
     });
 
@@ -34,7 +36,9 @@ describe('sanitizeHtml', () => {
 
         // Dynamically import the modules again to get fresh copies
         await import('sanitize-html');
-        const { sanitizeHtml: realSanitizeHtml } = await import('./html');
+        const { sanitizeHtmlForStorage: realSanitizeHtml } = await import(
+            './html'
+        );
 
         const content = [
             '<script src="https://bad.com/script.js"></script>',
@@ -52,6 +56,98 @@ describe('sanitizeHtml', () => {
         // Restore the mock for subsequent tests
         vi.doMock('sanitize-html');
         vi.resetModules();
+    });
+
+    it('should keep styles, classes and ids', async () => {
+        vi.doUnmock('sanitize-html');
+        vi.resetModules();
+
+        const { sanitizeHtmlForStorage: realSanitizeHtml } = await import(
+            './html'
+        );
+
+        const content =
+            '<div class="kg-card kg-signup-card" style="display:none"><h2 id="intro" class="kg-signup-card-heading" style="color:#fff">Intro</h2></div>';
+
+        expect(realSanitizeHtml(content)).toEqual(content);
+
+        vi.doMock('sanitize-html');
+        vi.resetModules();
+    });
+});
+
+describe('sanitizeHtmlForInline', () => {
+    let sanitizeHtmlForInline: (content: string) => string;
+
+    beforeEach(async () => {
+        vi.doUnmock('sanitize-html');
+        vi.resetModules();
+
+        ({ sanitizeHtmlForInline } = await import('./html'));
+    });
+
+    afterEach(() => {
+        vi.doMock('sanitize-html');
+        vi.resetModules();
+    });
+
+    it('should remove styles and ids', () => {
+        const content =
+            '<p id="intro" style="color:red">Hello <a href="https://example.com" style="font-weight:bold" title="Example">world</a></p>';
+
+        expect(sanitizeHtmlForInline(content)).toEqual(
+            '<p>Hello <a href="https://example.com" title="Example">world</a></p>',
+        );
+    });
+
+    it('should remove classes that are not allowed', () => {
+        expect(
+            sanitizeHtmlForInline(
+                '<a href="https://example.com" class="button primary">link</a><div class="kg-card"><p class="lead">text</p></div>',
+            ),
+        ).toEqual(
+            '<a href="https://example.com">link</a><div><p>text</p></div>',
+        );
+    });
+
+    it('should keep mention and hashtag links', () => {
+        const content =
+            '<p><span class="h-card"><a href="https://example.com/@alice" class="u-url mention" data-profile="@alice@example.com">@<span>alice</span></a></span> <a href="https://example.com/tags/ghost" class="mention hashtag" rel="tag">#<span>ghost</span></a></p>';
+
+        expect(sanitizeHtmlForInline(content)).toEqual(content);
+    });
+
+    it('should keep the classes used to shorten links', () => {
+        const content =
+            '<a href="https://example.com/a/long/path"><span class="invisible">https://</span><span class="ellipsis">example.com/a</span><span class="invisible">/long/path</span></a>';
+
+        expect(sanitizeHtmlForInline(content)).toEqual(content);
+    });
+
+    it('should keep pixel sizes on images', () => {
+        expect(
+            sanitizeHtmlForInline(
+                '<img src="https://example.com/sticker.gif" style="width:24px;height:24px;object-fit:contain;vertical-align:middle" />',
+            ),
+        ).toEqual(
+            '<img src="https://example.com/sticker.gif" style="width:24px;height:24px" />',
+        );
+    });
+
+    it('should remove other sizes from images', () => {
+        expect(
+            sanitizeHtmlForInline(
+                '<img src="https://example.com/image.jpg" style="width:50em;height:1000px" />',
+            ),
+        ).toEqual('<img src="https://example.com/image.jpg" />');
+    });
+
+    it('should remove pixel sizes from other elements', () => {
+        expect(
+            sanitizeHtmlForInline(
+                '<a href="https://example.com" style="width:24px;height:24px">link</a>',
+            ),
+        ).toEqual('<a href="https://example.com">link</a>');
     });
 });
 
