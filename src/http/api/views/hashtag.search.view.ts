@@ -16,7 +16,7 @@ export class HashtagSearchView {
 
     /**
      * Search for hashtags starting with the query. An exact match is returned
-     * first, as it sorts before any longer name with the same prefix.
+     * first.
      *
      * @param query Search query, with or without a leading `#`
      */
@@ -32,10 +32,17 @@ export class HashtagSearchView {
         // server's SQL mode
         const prefix = hashtag.replace(/[!%_]/g, '!$&');
 
-        return this.db('hashtags')
-            .select('name')
-            .whereRaw("name LIKE ? ESCAPE '!'", [`${prefix}%`])
-            .orderBy('name', 'asc')
-            .limit(SEARCH_RESULT_LIMIT);
+        return (
+            this.db('hashtags')
+                .select('name')
+                .whereRaw("name LIKE ? ESCAPE '!'", [`${prefix}%`])
+                // The column collation ignores accents, so `cafe` and `café` tie
+                // under a plain sort. A binary comparison keeps the exact match
+                // first.
+                .orderByRaw('(name COLLATE utf8mb4_bin = ?) DESC, name ASC', [
+                    hashtag,
+                ])
+                .limit(SEARCH_RESULT_LIMIT)
+        );
     }
 }

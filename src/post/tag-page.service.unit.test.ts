@@ -160,4 +160,38 @@ describe('TagPageService', () => {
         );
         expect(fetchMock).not.toHaveBeenCalled();
     });
+
+    it('does not wait for an address validation that stalls', async () => {
+        vi.mocked(validatePublicUrl).mockReturnValueOnce(
+            new Promise<void>(() => {}),
+        );
+
+        const result = await service.getHashtagsWithTagPage(siteUrl, [
+            'coffee',
+        ]);
+
+        expect(result).toEqual(new Set());
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('limits the number of tag pages requested at once', async () => {
+        let active = 0;
+        let maxActive = 0;
+
+        fetchMock.mockImplementation(async () => {
+            active++;
+            maxActive = Math.max(maxActive, active);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            active--;
+
+            return new Response(null, { status: 200 });
+        });
+
+        const hashtags = Array.from({ length: 20 }, (_, i) => `tag${i}`);
+        const result = await service.getHashtagsWithTagPage(siteUrl, hashtags);
+
+        expect(result).toEqual(new Set(hashtags));
+        expect(maxActive).toBeGreaterThan(1);
+        expect(maxActive).toBeLessThanOrEqual(5);
+    });
 });

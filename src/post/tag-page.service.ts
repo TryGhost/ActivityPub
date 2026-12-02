@@ -4,6 +4,7 @@ import type { Logger } from '@logtape/logtape';
 import { getHashtagUrl } from '@/post/hashtag';
 
 const CHECK_TIMEOUT_MS = 2000;
+const MAX_CONCURRENT_CHECKS = 5;
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 10_000;
 
@@ -41,18 +42,29 @@ export class TagPageService {
         siteUrl: URL,
         hashtags: string[],
     ): Promise<Set<string>> {
-        const results = await Promise.all(
-            hashtags.map(async (hashtag) => ({
-                hashtag,
-                exists: await this.hasTagPage(getHashtagUrl(siteUrl, hashtag)),
-            })),
+        // A note can contain any number of hashtags, so a fixed number of
+        // workers take turns instead of requesting every page at once
+        const results: boolean[] = new Array(hashtags.length);
+        let next = 0;
+
+        const worker = async () => {
+            while (next < hashtags.length) {
+                const index = next++;
+
+                results[index] = await this.hasTagPage(
+                    getHashtagUrl(siteUrl, hashtags[index]),
+                );
+            }
+        };
+
+        await Promise.all(
+            Array.from(
+                { length: Math.min(MAX_CONCURRENT_CHECKS, hashtags.length) },
+                worker,
+            ),
         );
 
-        return new Set(
-            results
-                .filter((result) => result.exists)
-                .map((result) => result.hashtag),
-        );
+        return new Set(hashtags.filter((_, index) => results[index]));
     }
 
     private hasTagPage(url: URL): Promise<boolean> {
@@ -94,17 +106,33 @@ export class TagPageService {
      * may change soon
      */
     private async requestTagPage(url: URL): Promise<boolean | null> {
+        // One deadline covers the address validation and the request. Fedify
+        // resolves the host without a timeout, and a stalled lookup would
+        // otherwise hold up publishing the note
+        const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
+
         try {
             if (!this.allowPrivateAddress) {
-                await validatePublicUrl(url.href);
+                await Promise.race([
+                    validatePublicUrl(url.href),
+                    new Promise<never>((_, reject) => {
+                        signal.addEventListener(
+                            'abort',
+                            () => reject(signal.reason),
+                            { once: true },
+                        );
+                    }),
+                ]);
             }
+
+            signal.throwIfAborted();
 
             // Ghost serves a tag page at the URL with the trailing slash, so
             // a redirect means the page is missing or somewhere else
             const response = await fetch(url, {
                 method: 'HEAD',
                 redirect: 'manual',
-                signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+                signal,
             });
 
             if (response.ok) {

@@ -502,6 +502,47 @@ describe('ContentPreparer', () => {
                 ).toEqual('path&#x2F;#anchor Q&amp;#tag');
             });
 
+            it('should not link hashtags in quoted attribute content', () => {
+                const html = '<p title="1 > #ghost">Hello</p>';
+
+                expect(
+                    preparer.prepare(html, {
+                        ...allOptionsDisabled,
+                        addHashtags: {
+                            siteUrl,
+                            linkedHashtags: new Set(['ghost']),
+                        },
+                    }),
+                ).toEqual(html);
+                expect(
+                    preparer.prepare('<p>#ghost</p>', {
+                        ...allOptionsDisabled,
+                        addHashtags: {
+                            siteUrl,
+                            linkedHashtags: new Set(['ghost']),
+                        },
+                    }),
+                ).toEqual(
+                    '<p><a href="https://example.com/tag/ghost/" class="mention hashtag" rel="tag">#<span>ghost</span></a></p>',
+                );
+            });
+
+            it('should link hashtags written with character references', () => {
+                const options = {
+                    ...allOptionsDisabled,
+                    addHashtags: {
+                        siteUrl,
+                        linkedHashtags: new Set(['ghost']),
+                    },
+                };
+
+                expect(
+                    preparer.prepare('<p>#gh&#111;st &amp; more</p>', options),
+                ).toEqual(
+                    '<p><a href="https://example.com/tag/ghost/" class="mention hashtag" rel="tag">#<span>ghost</span></a> &amp; more</p>',
+                );
+            });
+
             it('should not link hashtags inside links', () => {
                 const result = prepareNote(
                     'See https://example.com/page#section and #news',
@@ -1014,6 +1055,26 @@ describe('ContentPreparer', () => {
             );
 
             expect(result).toEqual(['Coffee', 'café']);
+        });
+
+        it('should find hashtags in decoded text', () => {
+            expect(
+                ContentPreparer.findHashtagsInText('<p>#gh&#111;st</p>'),
+            ).toEqual(ContentPreparer.findHashtagsInText('<p>#ghost</p>'));
+            expect(
+                ContentPreparer.findHashtagsInText('<p>#gh&#111;st</p>'),
+            ).toEqual(['ghost']);
+        });
+
+        it('should ignore quoted attribute content', () => {
+            expect(
+                ContentPreparer.findHashtagsInText(
+                    '<p title="1 > #ghost">Hello</p>',
+                ),
+            ).toEqual([]);
+            expect(ContentPreparer.findHashtagsInText('<p>#ghost</p>')).toEqual(
+                ['ghost'],
+            );
         });
     });
 
