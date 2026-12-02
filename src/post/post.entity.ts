@@ -142,6 +142,8 @@ export interface PostData {
     imageUrl?: URL | null;
     publishedAt?: Date;
     inReplyTo?: Post | null;
+    /** The post this post quotes, once the quote has been verified */
+    quote?: Post | null;
     apId?: URL | null;
     attachments?: PostAttachment[] | null;
     mentions?: Mention[] | null;
@@ -223,6 +225,7 @@ export class Post extends BaseEntity {
         public readonly updatedAt: Date | null = null,
         sensitive = false,
         contentWarning: PostContentWarning | null = null,
+        public readonly quote: number | null = null,
     ) {
         super(id);
         if (uuid === null) {
@@ -569,6 +572,10 @@ export class Post extends BaseEntity {
             threadRoot = data.inReplyTo.threadRoot ?? data.inReplyTo.id;
         }
 
+        if (data.quote && !data.quote.id) {
+            throw new Error('Cannot quote a Post without an id');
+        }
+
         if (data.mentions && data.mentions.length > 0) {
             data.content = ContentPreparer.updateMentions(
                 data.content ?? '',
@@ -612,6 +619,7 @@ export class Post extends BaseEntity {
             null,
             data.sensitive ?? false,
             contentWarning,
+            data.quote?.id ?? null,
         );
 
         for (const mention of data.mentions ?? []) {

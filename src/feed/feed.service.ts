@@ -52,6 +52,7 @@ interface BaseGetFeedDataResultRow {
     post_repost_count: number;
     post_reposted_by_user: 0 | 1;
     post_ap_id: string;
+    post_quote: number | null;
     post_attachments: {
         type: string | null;
         mediaType: string | null;
@@ -169,6 +170,7 @@ export class FeedService {
                     END AS post_reposted_by_user
                 `),
                 'posts.ap_id as post_ap_id',
+                'posts.quote as post_quote',
                 // Author fields
                 'author_account.id as author_id',
                 'author_account.name as author_name',
@@ -321,6 +323,7 @@ export class FeedService {
                     END AS post_reposted_by_user
                 `),
                 'posts.ap_id as post_ap_id',
+                'posts.quote as post_quote',
                 // Author fields
                 'author_account.id as author_id',
                 'author_account.name as author_name',

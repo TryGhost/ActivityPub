@@ -7,7 +7,12 @@ import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory'
 import { getValue, isError } from '@/core/result';
 import { normalizePlainText } from '@/helpers/html';
 import { AccountPostsView } from '@/http/api/views/account.posts.view';
+import type { QuotedPostView } from '@/http/api/views/quoted-post.view';
 import { PostType } from '@/post/post.entity';
+
+const quotedPostView = {
+    getByIds: vi.fn().mockResolvedValue(new Map()),
+} as unknown as QuotedPostView;
 
 // Mock the fedify modules
 vi.mock('@fedify/vocab', () => ({
@@ -69,7 +74,7 @@ describe('Account Posts View', () => {
         fedifyContextFactory = {
             getFedifyContext: vi.fn(),
         } as unknown as FedifyContextFactory;
-        view = new AccountPostsView(db, fedifyContextFactory);
+        view = new AccountPostsView(db, fedifyContextFactory, quotedPostView);
     });
 
     describe('mapActivityToPostDTO', () => {
@@ -141,6 +146,7 @@ describe('Account Posts View', () => {
                 repostedByMe: false,
                 repostedBy: null,
                 inReplyTo: null,
+                quote: null,
             });
         });
 
@@ -246,6 +252,7 @@ describe('Account Posts View', () => {
                     followedByMe: false,
                 },
                 inReplyTo: null,
+                quote: null,
             });
         });
 
@@ -554,6 +561,7 @@ describe('Account Posts View', () => {
             post_repost_count: 0,
             post_reposted_by_current_user: 0 as const,
             post_ap_id: 'https://example.com/posts/1',
+            post_quote: null,
             post_attachments: [],
             author_id: 1,
             author_ap_id: 'https://example.com/users/author',
@@ -574,11 +582,14 @@ describe('Account Posts View', () => {
         } satisfies Parameters<typeof view.mapToPostDTO>[0];
 
         it('returns inReplyTo null when parent columns are absent', () => {
-            expect(view.mapToPostDTO(baseRow, 1).inReplyTo).toBeNull();
+            expect(
+                view.mapToPostDTO(baseRow, 1, new Map()).inReplyTo,
+            ).toBeNull();
             expect(
                 view.mapToPostDTO(
                     { ...baseRow, parent_post_ap_id: 'https://x.example/p/1' },
                     1,
+                    new Map(),
                 ).inReplyTo,
             ).toEqual({
                 id: 'https://x.example/p/1',
@@ -597,6 +608,7 @@ describe('Account Posts View', () => {
                         parent_post_deleted_at: null,
                     },
                     1,
+                    new Map(),
                 ).inReplyTo,
             ).toEqual({
                 id: 'https://x.example/p/1',
@@ -620,6 +632,7 @@ describe('Account Posts View', () => {
                         parent_author_webfinger_host: 'x.example',
                     },
                     1,
+                    new Map(),
                 ).inReplyTo,
             ).toMatchObject({
                 id: 'https://x.example/articles/1',
@@ -640,6 +653,7 @@ describe('Account Posts View', () => {
                         parent_author_webfinger_host: 'x.example',
                     },
                     1,
+                    new Map(),
                 ).inReplyTo,
             ).toMatchObject({
                 id: 'https://x.example/p/1',
@@ -675,7 +689,7 @@ describe('Account Posts View', () => {
                 reposter_followed_by_current_user: 0,
             };
 
-            const result = view.mapToPostDTO(row, 7);
+            const result = view.mapToPostDTO(row, 7, new Map());
 
             // getStoredAccountHandleHost: webfinger → profile URL → AP ID
             expect(result.author.handle).toBe('@alice@profile.example');
@@ -787,6 +801,7 @@ describe('Account Posts View', () => {
             view = new AccountPostsView(
                 mockDb as unknown as Knex,
                 mockFedifyContextFactory as unknown as FedifyContextFactory,
+                quotedPostView,
             );
         });
 

@@ -129,6 +129,8 @@ function sanitizePostHtml(content: string, strict: boolean): string {
             ? {
                   a: ['mention', 'hashtag', 'u-url'],
                   span: ['invisible', 'ellipsis', 'h-card'],
+                  // Clients that show the quoted post hide this "RE:" link
+                  p: ['quote-inline'],
               }
             : {
                   '*': false,

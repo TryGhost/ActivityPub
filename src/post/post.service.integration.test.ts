@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { quoteInteraction } from '@fedify/interaction-controls';
 import {
     Article,
     Collection,
@@ -48,6 +49,12 @@ vi.mock('@fedify/vocab', async () => {
         lookupObject: vi.fn().mockResolvedValue(null),
     };
 });
+
+vi.mock('@fedify/interaction-controls', () => ({
+    quoteInteraction: {
+        verifyAuthorization: vi.fn(),
+    },
+}));
 
 vi.mock('@/lookup-helpers', async () => {
     const original = await vi.importActual('@/lookup-helpers');
@@ -1018,6 +1025,123 @@ describe('PostService', () => {
             expect(post.mentions).toHaveLength(1);
             expect(post.mentions[0].username).toBe(mentionedAccount.username);
             expect(post.mentions[0].apId).toEqual(mentionedAccount.apId);
+        });
+
+        describe('quotes', () => {
+            beforeEach(() => {
+                vi.mocked(quoteInteraction.verifyAuthorization).mockReset();
+            });
+
+            const quoteApId = new URL('https://example.com/post/quote');
+            const quotedApId = new URL('https://example.com/post/quoted');
+            const authorizationId = new URL(
+                'https://example.com/authorizations/1',
+            );
+
+            async function mockQuoteObjects({
+                withAuthorization,
+            }: {
+                withAuthorization: boolean;
+            }) {
+                const quotingAuthor =
+                    await fixtureManager.createExternalAccount();
+                const quotedAuthor =
+                    await fixtureManager.createExternalAccount();
+
+                const quoted = new Note({
+                    id: quotedApId,
+                    content: 'Quoted post',
+                    attribution: quotedAuthor.apId,
+                    published: Temporal.Now.instant(),
+                });
+                const quoting = new Note({
+                    id: quoteApId,
+                    content: 'Quoting post',
+                    attribution: quotingAuthor.apId,
+                    published: Temporal.Now.instant(),
+                    quote: quotedApId,
+                    quoteAuthorization: withAuthorization
+                        ? authorizationId
+                        : null,
+                });
+
+                vi.mocked(lookupObject).mockImplementation(async (id) => {
+                    const href = id.toString();
+                    if (href === quoteApId.href) return quoting;
+                    if (href === quotedApId.href) return quoted;
+                    return null;
+                });
+
+                return { quotedAuthor };
+            }
+
+            it('stores the quoted post when the quote authorization verifies', async () => {
+                const { quotedAuthor } = await mockQuoteObjects({
+                    withAuthorization: true,
+                });
+                vi.mocked(
+                    quoteInteraction.verifyAuthorization,
+                ).mockResolvedValue({ verified: true } as Awaited<
+                    ReturnType<typeof quoteInteraction.verifyAuthorization>
+                >);
+
+                const result = await postService.getByApId(quoteApId);
+                if (isError(result)) {
+                    throw new Error(`Unexpected error: ${getError(result)}`);
+                }
+
+                const quotedPost = await postRepository.getByApId(quotedApId);
+                expect(quotedPost).not.toBeNull();
+                expect(getValue(result).quote).toBe(quotedPost?.id);
+
+                const savedPost = await postRepository.getByApId(quoteApId);
+                expect(savedPost?.quote).toBe(quotedPost?.id);
+
+                expect(
+                    vi.mocked(quoteInteraction.verifyAuthorization).mock
+                        .calls[0][1],
+                ).toMatchObject({
+                    authorization: authorizationId,
+                    interactionTarget: quotedApId,
+                    attributedTo: quotedAuthor.apId,
+                });
+            });
+
+            it('stores a plain post when the quote has no authorization', async () => {
+                await mockQuoteObjects({ withAuthorization: false });
+
+                const result = await postService.getByApId(quoteApId);
+                if (isError(result)) {
+                    throw new Error(`Unexpected error: ${getError(result)}`);
+                }
+
+                expect(getValue(result).quote).toBeNull();
+                expect(await postRepository.getByApId(quotedApId)).toBeNull();
+                expect(
+                    quoteInteraction.verifyAuthorization,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('stores a plain post when the quote authorization fails verification', async () => {
+                await mockQuoteObjects({ withAuthorization: true });
+                vi.mocked(
+                    quoteInteraction.verifyAuthorization,
+                ).mockResolvedValue({
+                    verified: false,
+                    failure: { type: 'originMismatch' },
+                } as unknown as Awaited<
+                    ReturnType<typeof quoteInteraction.verifyAuthorization>
+                >);
+
+                const result = await postService.getByApId(quoteApId);
+                if (isError(result)) {
+                    throw new Error(`Unexpected error: ${getError(result)}`);
+                }
+
+                expect(getValue(result).quote).toBeNull();
+                const savedPost = await postRepository.getByApId(quoteApId);
+                expect(savedPost?.quote).toBeNull();
+            });
         });
     });
 

@@ -1,5 +1,7 @@
+import { quoteInteraction } from '@fedify/interaction-controls';
 import {
     Article,
+    type DocumentLoader,
     Mention as FedifyMention,
     lookupObject,
     Note,
@@ -10,6 +12,7 @@ import { mapAsync } from 'es-toolkit/array';
 import type { Account } from '@/account/account.entity';
 import type { AccountService } from '@/account/account.service';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
+import type { FedifyContext } from '@/app';
 import {
     error,
     exhaustiveCheck,
@@ -118,6 +121,71 @@ export class PostService {
         return postAttachments;
     }
 
+    /**
+     * Get the post that `object` quotes, but only when its author approved the
+     * quote with a QuoteAuthorization (FEP-044f). Unapproved quotes are stored
+     * as plain posts; their content keeps the inline "RE:" link the quoting
+     * server adds for clients without quote support.
+     *
+     * The quoted post is stored without resolving its own quote. That limits
+     * the lookup to one level and rules out cycles.
+     */
+    private async getApprovedQuote(
+        object: Note | Article,
+        context: FedifyContext,
+        documentLoader: DocumentLoader,
+    ): Promise<Post | null> {
+        if (!object.quoteId) {
+            return null;
+        }
+
+        if (!object.quoteAuthorizationId) {
+            this.logger.info('Ignoring quote without authorization', {
+                postApId: object.id?.href,
+                quoteApId: object.quoteId.href,
+            });
+            return null;
+        }
+
+        const quotedResult = await this.getByApId(object.quoteId, {
+            resolveQuote: false,
+        });
+        if (isError(quotedResult)) {
+            this.logger.info('Failed to get quoted post', {
+                postApId: object.id?.href,
+                quoteApId: object.quoteId.href,
+                error: getError(quotedResult),
+            });
+            return null;
+        }
+
+        const quoted = getValue(quotedResult);
+        if (Post.isDeleted(quoted)) {
+            return null;
+        }
+
+        const verification = await quoteInteraction.verifyAuthorization(
+            context,
+            {
+                authorization: object.quoteAuthorizationId,
+                interactingObject: object,
+                interactionTarget: quoted.apId,
+                attributedTo: quoted.author.apId,
+                documentLoader,
+            },
+        );
+        if (!verification.verified) {
+            this.logger.info('Quote authorization failed verification', {
+                postApId: object.id?.href,
+                quoteApId: object.quoteId.href,
+                failure: verification.failure.type,
+            });
+            return null;
+        }
+
+        return quoted;
+    }
+
     private async getMentionedAccounts(
         object: Note | Article,
     ): Promise<Mention[]> {
@@ -159,7 +227,10 @@ export class PostService {
      * Get a post by its ActivityPub ID.
      * TODO: Update to use error objects instead of string literals - @see ADR-0005
      */
-    async getByApId(id: URL): Promise<Result<Post, GetByApIdError>> {
+    async getByApId(
+        id: URL,
+        { resolveQuote = true }: { resolveQuote?: boolean } = {},
+    ): Promise<Result<Post, GetByApIdError>> {
         const post = await this.postRepository.getByApId(id);
         // Return the stored post as-is. Sensitive/content-warning (like
         // content and attachments) are classified at first ingest and not
@@ -232,6 +303,10 @@ export class PostService {
             }
         }
 
+        const quote = resolveQuote
+            ? await this.getApprovedQuote(foundObject, context, documentLoader)
+            : null;
+
         const mentions = await this.getMentionedAccounts(foundObject);
 
         const sensitive = foundObject.sensitive === true;
@@ -252,6 +327,7 @@ export class PostService {
             url: foundObject.url instanceof URL ? foundObject.url : id,
             apId: id,
             inReplyTo,
+            quote,
             mentions,
             attachments: await this.getPostAttachments(foundObject),
         });

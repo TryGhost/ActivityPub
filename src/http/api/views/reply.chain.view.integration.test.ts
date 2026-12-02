@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Knex } from 'knex';
 
 import { unsafeUnwrap } from '@/core/result';
+import { QuotedPostView } from '@/http/api/views/quoted-post.view';
 import { ReplyChainView } from '@/http/api/views/reply.chain.view';
 import { type Post, PostType } from '@/post/post.entity';
 import { createTestDb } from '@/test/db';
@@ -92,7 +93,10 @@ describe('ReplyChainView', () => {
         it('should return the paginated ancestors of a post', async () => {
             const { ancestors, post } = await setupPosts(fixtureManager);
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
             // @ts-expect-error Property 'getAncestors' is private and only accessible within class 'ReplyChainView'
             const result = await replyChainView.getAncestors(
                 post.author.id,
@@ -122,7 +126,10 @@ describe('ReplyChainView', () => {
         it('should return the paginated children of a post with replies chain', async () => {
             const { post, replies, chains } = await setupPosts(fixtureManager);
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
             // @ts-expect-error Property 'getChildren' is private and only accessible within class 'ReplyChainView'
             const children = await replyChainView.getChildren(
                 post.author.id,
@@ -149,7 +156,10 @@ describe('ReplyChainView', () => {
         it('should be able to return the next page of children', async () => {
             const { post, replies } = await setupPosts(fixtureManager);
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
 
             // @ts-expect-error Property 'getChildren' is private and only accessible within class 'ReplyChainView'
             const children = await replyChainView.getChildren(
@@ -198,7 +208,10 @@ describe('ReplyChainView', () => {
         it('should return the reply chain for a post', async () => {
             const { post } = await setupPosts(fixtureManager);
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
 
             const replyChainResult = await replyChainView.getReplyChain(
                 post.author.id,
@@ -218,7 +231,10 @@ describe('ReplyChainView', () => {
         it('should correctly set hasMore for ancestors when there are more ancestors', async () => {
             const { ancestors, post } = await setupPosts(fixtureManager);
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
 
             const replyChainResult = await replyChainView.getReplyChain(
                 post.author.id,
@@ -246,7 +262,10 @@ describe('ReplyChainView', () => {
         it('should correctly set hasMore for ancestors when there are no more ancestors', async () => {
             const { ancestors } = await setupPosts(fixtureManager);
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
 
             // Get the reply chain for the oldest ancestor (which has no parent)
             const oldestAncestor = ancestors[0];
@@ -264,7 +283,10 @@ describe('ReplyChainView', () => {
         it('should correctly set hasMore for children chains', async () => {
             const { post, replies, chains } = await setupPosts(fixtureManager);
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
 
             const replyChainResult = await replyChainView.getReplyChain(
                 post.author.id,
@@ -311,7 +333,10 @@ describe('ReplyChainView', () => {
         it('should correctly set next cursor when there are more children', async () => {
             const { post } = await setupPosts(fixtureManager);
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
 
             const replyChainResult = await replyChainView.getReplyChain(
                 post.author.id,
@@ -332,7 +357,10 @@ describe('ReplyChainView', () => {
         it('should correctly paginate through all children', async () => {
             const { post, replies } = await setupPosts(fixtureManager);
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
 
             // Get first page
             const firstPageResult = await replyChainView.getReplyChain(
@@ -378,7 +406,10 @@ describe('ReplyChainView', () => {
         it('should handle posts with no children', async () => {
             const { chains } = await setupPosts(fixtureManager);
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
 
             // Get a post from deep in a chain that has no children
             const leafPost = chains[1][chains[1].length - 1];
@@ -399,7 +430,10 @@ describe('ReplyChainView', () => {
         it('should handle posts in the middle of a chain', async () => {
             const { chains } = await setupPosts(fixtureManager);
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
 
             // Get a post from the middle of a chain (chain index 7, post 3 in the chain)
             const middlePost = chains[7][2];
@@ -427,7 +461,10 @@ describe('ReplyChainView', () => {
         it('should return not-found error for non-existent post', async () => {
             const [account] = await fixtureManager.createInternalAccount();
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
 
             const replyChainResult = await replyChainView.getReplyChain(
                 account.id,
@@ -449,7 +486,10 @@ describe('ReplyChainView', () => {
                 content_warning: 'Sensitive topic',
             });
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
             const replyChainResult = await replyChainView.getReplyChain(
                 viewer.id,
                 post.apId,
@@ -478,10 +518,10 @@ describe('ReplyChainView', () => {
                 .update({ content: STYLED_CONTENT });
 
             const replyChain = unsafeUnwrap(
-                await new ReplyChainView(db).getReplyChain(
-                    viewer.id,
-                    note.apId,
-                ),
+                await new ReplyChainView(
+                    db,
+                    new QuotedPostView(db),
+                ).getReplyChain(viewer.id, note.apId),
             );
 
             expect(replyChain.post.content).toBe(INLINE_CONTENT);
@@ -504,10 +544,10 @@ describe('ReplyChainView', () => {
                 .update({ content: STYLED_CONTENT });
 
             const replyChain = unsafeUnwrap(
-                await new ReplyChainView(db).getReplyChain(
-                    viewer.id,
-                    article.apId,
-                ),
+                await new ReplyChainView(
+                    db,
+                    new QuotedPostView(db),
+                ).getReplyChain(viewer.id, article.apId),
             );
 
             expect(replyChain.post.content).toBe(INLINE_CONTENT);
@@ -530,12 +570,10 @@ describe('ReplyChainView', () => {
                 .update({ content: STYLED_CONTENT });
 
             const replyChain = unsafeUnwrap(
-                await new ReplyChainView(db).getReplyChain(
-                    viewer.id,
-                    article.apId,
-                    undefined,
-                    true,
-                ),
+                await new ReplyChainView(
+                    db,
+                    new QuotedPostView(db),
+                ).getReplyChain(viewer.id, article.apId, undefined, true),
             );
 
             expect(replyChain.post.content).toBe(STYLED_CONTENT);
@@ -553,12 +591,10 @@ describe('ReplyChainView', () => {
                 .update({ content: STYLED_CONTENT });
 
             const replyChain = unsafeUnwrap(
-                await new ReplyChainView(db).getReplyChain(
-                    viewer.id,
-                    note.apId,
-                    undefined,
-                    true,
-                ),
+                await new ReplyChainView(
+                    db,
+                    new QuotedPostView(db),
+                ).getReplyChain(viewer.id, note.apId, undefined, true),
             );
 
             expect(replyChain.post.content).toBe(INLINE_CONTENT);
@@ -584,7 +620,10 @@ describe('ReplyChainView', () => {
                 .where({ id: post2.id })
                 .update({ deleted_at: new Date() });
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
             const replyChainResult = await replyChainView.getReplyChain(
                 account.id,
                 post4.apId,
@@ -633,7 +672,10 @@ describe('ReplyChainView', () => {
                 .where({ id: reply2.id })
                 .update({ deleted_at: new Date() });
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
             const replyChainResult = await replyChainView.getReplyChain(
                 account.id,
                 post.apId,
@@ -671,7 +713,10 @@ describe('ReplyChainView', () => {
                 .where({ id: chainPost2.id })
                 .update({ deleted_at: new Date() });
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
             const replyChainResult = await replyChainView.getReplyChain(
                 account.id,
                 post.apId,
@@ -710,7 +755,10 @@ describe('ReplyChainView', () => {
                 .where({ id: reply.id })
                 .update({ deleted_at: new Date() });
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
             const replyChainResult = await replyChainView.getReplyChain(
                 account.id,
                 post.apId,
@@ -736,7 +784,10 @@ describe('ReplyChainView', () => {
                 .where({ id: post.id })
                 .update({ deleted_at: new Date() });
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
             const replyChainResult = await replyChainView.getReplyChain(
                 account.id,
                 post.apId,
@@ -767,7 +818,10 @@ describe('ReplyChainView', () => {
                     .update({ deleted_at: new Date() });
             }
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
 
             // Get first page
             const firstPageResult = await replyChainView.getReplyChain(
@@ -865,7 +919,10 @@ describe('ReplyChainView', () => {
                 },
             );
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
             const replyChainResult = await replyChainView.getReplyChain(
                 viewingUser.id,
                 post5.apId,
@@ -966,7 +1023,10 @@ describe('ReplyChainView', () => {
                 .where({ id: post2.id })
                 .update({ deleted_at: new Date() });
 
-            const replyChainView = new ReplyChainView(db);
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
             const replyChainResult = await replyChainView.getReplyChain(
                 viewingUser.id,
                 post3.apId,
@@ -982,6 +1042,41 @@ describe('ReplyChainView', () => {
 
             // Tombstones should always have followedByMe as false
             expect(tombstone!.author.followedByMe).toBe(false);
+        });
+    });
+
+    describe('quotes', () => {
+        it('embeds the quoted post in the post, its ancestors and its replies', async () => {
+            const [viewingUser] = await fixtureManager.createInternalAccount();
+            const author = await fixtureManager.createExternalAccount();
+            const quoted = await fixtureManager.createPost(author);
+
+            const parent = await fixtureManager.createPost(author, {
+                quote: quoted,
+            });
+            const post = await fixtureManager.createPost(author, {
+                inReplyTo: parent,
+                quote: quoted,
+            });
+            const reply = await fixtureManager.createPost(author, {
+                inReplyTo: post,
+            });
+
+            const replyChainView = new ReplyChainView(
+                db,
+                new QuotedPostView(db),
+            );
+            const replyChain = unsafeUnwrap(
+                await replyChainView.getReplyChain(viewingUser.id, post.apId),
+            );
+
+            expect(replyChain.post.quote?.id).toBe(quoted.apId.href);
+            expect(replyChain.ancestors.chain[0].id).toBe(parent.apId.href);
+            expect(replyChain.ancestors.chain[0].quote?.id).toBe(
+                quoted.apId.href,
+            );
+            expect(replyChain.children[0].post.id).toBe(reply.apId.href);
+            expect(replyChain.children[0].post.quote).toBeNull();
         });
     });
 });

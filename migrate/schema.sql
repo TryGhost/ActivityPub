@@ -318,6 +318,7 @@ CREATE TABLE `posts` (
   `summary` varchar(500) DEFAULT NULL,
   `sensitive` tinyint(1) NOT NULL DEFAULT '0',
   `content_warning` varchar(500) DEFAULT NULL,
+  `quote` int unsigned DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uuid` (`uuid`),
   UNIQUE KEY `ap_id_hash` (`ap_id_hash`),

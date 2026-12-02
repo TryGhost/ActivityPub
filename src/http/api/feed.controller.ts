@@ -10,7 +10,8 @@ import type {
 } from '@/feed/feed.service';
 import { normalizePlainText } from '@/helpers/html';
 import { requireParam } from '@/http/api/helpers/request';
-import type { PostDTO } from '@/http/api/types';
+import type { PostDTO, QuotedPostDTO } from '@/http/api/types';
+import type { QuotedPostView } from '@/http/api/views/quoted-post.view';
 import { APIRoute, RequireRoles } from '@/http/decorators/route.decorator';
 import { GhostRole } from '@/http/middleware/role-guard';
 import type { PostInteractionCountsService } from '@/post/post-interaction-counts.service';
@@ -32,6 +33,7 @@ export class FeedController {
     constructor(
         private readonly feedService: FeedService,
         private readonly postInteractionCountsService: PostInteractionCountsService,
+        private readonly quotedPostView: QuotedPostView,
     ) {}
 
     @APIRoute('GET', 'feed/notes')
@@ -70,7 +72,11 @@ export class FeedController {
             cursor,
         });
 
-        const posts = this.mapFeedResultsToPostDTO(results, account);
+        const quotes = await this.quotedPostView.getByIds(
+            results.map((result) => result.post_quote),
+            account.id,
+        );
+        const posts = this.mapFeedResultsToPostDTO(results, account, quotes);
 
         // Request an update of the interaction counts for the posts in the
         // feed - We do not await this as we do not want to increase the
@@ -138,7 +144,11 @@ export class FeedController {
                 cursor,
             );
 
-        const posts = this.mapFeedResultsToPostDTO(results, account);
+        const quotes = await this.quotedPostView.getByIds(
+            results.map((result) => result.post_quote),
+            account.id,
+        );
+        const posts = this.mapFeedResultsToPostDTO(results, account, quotes);
 
         return new Response(
             JSON.stringify({
@@ -154,6 +164,7 @@ export class FeedController {
     private mapFeedResultsToPostDTO(
         results: GetFeedDataResultRow[],
         myAccount: Account,
+        quotes: Map<number, QuotedPostDTO>,
     ): PostDTO[] {
         return results.map((result): PostDTO => {
             return {
@@ -216,6 +227,10 @@ export class FeedController {
                       }
                     : null,
                 inReplyTo: null,
+                quote:
+                    result.post_quote === null
+                        ? null
+                        : (quotes.get(result.post_quote) ?? null),
             };
         });
     }

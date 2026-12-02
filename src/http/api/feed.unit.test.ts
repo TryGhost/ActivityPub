@@ -6,6 +6,8 @@ import type { AccountEntity } from '@/account/account.entity';
 import type { AppContext } from '@/app';
 import type { FeedService } from '@/feed/feed.service';
 import { FeedController } from '@/http/api/feed.controller';
+import type { QuotedPostDTO } from '@/http/api/types';
+import type { QuotedPostView } from '@/http/api/views/quoted-post.view';
 import { PostType } from '@/post/post.entity';
 import type { PostInteractionCountsService } from '@/post/post-interaction-counts.service';
 import type { Site } from '@/site/site.service';
@@ -24,6 +26,30 @@ describe('Feed API', () => {
     let site: Site;
     let account: AccountEntity;
     let ctx: AppContext;
+    let quotedPostView: QuotedPostView;
+
+    const quotedPost: QuotedPostDTO = {
+        id: 'https://quoted.example/post/555',
+        type: PostType.Note,
+        title: '',
+        excerpt: '',
+        summary: null,
+        sensitive: false,
+        contentWarning: null,
+        content: '<p>The quoted post</p>',
+        url: 'https://quoted.example/post/555',
+        featureImageUrl: null,
+        publishedAt: new Date('2025-02-20T10:00:00Z'),
+        attachments: [],
+        author: {
+            id: '654',
+            handle: '@quoted@quoted.example',
+            name: 'Quoted Author',
+            url: 'https://quoted.example/users/quoted',
+            avatarUrl: '',
+            followedByMe: false,
+        },
+    };
 
     function getMockFeedData(options: {
         accountId: number;
@@ -60,6 +86,7 @@ describe('Feed API', () => {
                         post_reposted_by_user: 0,
                         post_ap_id:
                             'https://example.com/.activitypub/post/post-789',
+                        post_quote: null,
                         author_id: 987,
                         author_name: 'Foo Bar',
                         author_username: 'foobar',
@@ -109,6 +136,7 @@ describe('Feed API', () => {
                         post_reposted_by_user: 1,
                         post_ap_id:
                             'https://example.com/.activitypub/post/post-790',
+                        post_quote: 555,
                         author_id: 987,
                         author_name: 'Foo Bar',
                         author_username: 'foobar',
@@ -163,9 +191,18 @@ describe('Feed API', () => {
 
         feedService = {} as FeedService;
 
+        quotedPostView = {
+            getByIds: vi
+                .fn()
+                .mockResolvedValue(
+                    new Map<number, QuotedPostDTO>([[555, quotedPost]]),
+                ),
+        } as unknown as QuotedPostView;
+
         feedController = new FeedController(
             feedService,
             postInteractionCountsService,
+            quotedPostView,
         );
 
         ctx = {
@@ -219,6 +256,12 @@ describe('Feed API', () => {
                 summary: 'Custom excerpt',
                 contentWarning: null,
             });
+            expect(quotedPostView.getByIds).toHaveBeenCalledWith(
+                [null, 555],
+                account.id,
+            );
+            expect(body.posts[0].quote).toBeNull();
+            expect(body.posts[1].quote.id).toBe(quotedPost.id);
             await expect(body).toMatchFileSnapshot('./__snapshots__/feed.json');
         });
 

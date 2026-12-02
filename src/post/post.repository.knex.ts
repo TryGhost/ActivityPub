@@ -55,6 +55,7 @@ interface PostRow {
     ap_id: string;
     in_reply_to: number | null;
     thread_root: number | null;
+    quote: number | null;
     deleted_at: string | null;
     metadata: Metadata;
     updated_at: string | null;
@@ -126,6 +127,7 @@ export class KnexPostRepository {
                 'posts.ap_id',
                 'posts.in_reply_to',
                 'posts.thread_root',
+                'posts.quote',
                 'posts.deleted_at',
                 'posts.metadata',
                 'posts.updated_at',
@@ -622,6 +624,7 @@ export class KnexPostRepository {
                 published_at: post.publishedAt,
                 in_reply_to: post.inReplyTo,
                 thread_root: post.threadRoot,
+                quote: post.quote,
                 like_count: likeCount,
                 repost_count: repostCount,
                 reply_count: 0,
@@ -1042,6 +1045,7 @@ export class KnexPostRepository {
             row.content_warning
                 ? PostContentWarning.parse(row.content_warning)
                 : null,
+            row.quote,
         );
 
         if (post.id) {
@@ -1080,6 +1084,7 @@ export class KnexPostRepository {
                 'posts.ap_id',
                 'posts.in_reply_to',
                 'posts.thread_root',
+                'posts.quote',
                 'posts.deleted_at',
                 'posts.metadata',
                 'posts.updated_at',

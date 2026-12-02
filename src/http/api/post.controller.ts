@@ -32,6 +32,7 @@ import {
     Forbidden,
     NotFound,
 } from '@/http/api/helpers/response';
+import type { QuotedPostView } from '@/http/api/views/quoted-post.view';
 import { APIRoute, RequireRoles } from '@/http/decorators/route.decorator';
 import { GhostRole } from '@/http/middleware/role-guard';
 import { lookupActor, lookupObject } from '@/lookup-helpers';
@@ -79,6 +80,7 @@ export class PostController {
         private readonly accountService: AccountService,
         private readonly postRepository: KnexPostRepository,
         private readonly fedify: Federation<ContextData>,
+        private readonly quotedPostView: QuotedPostView,
     ) {}
 
     /**
@@ -126,6 +128,11 @@ export class PostController {
 
         const account = ctx.get('account');
 
+        const quotes = await this.quotedPostView.getByIds(
+            [post.quote],
+            account.id,
+        );
+
         return new Response(
             JSON.stringify(
                 postToDTO(post, {
@@ -151,6 +158,10 @@ export class PostController {
                             post.author.id,
                         ),
                     followingReposter: false,
+                    quote:
+                        post.quote === null
+                            ? null
+                            : (quotes.get(post.quote) ?? null),
                 }),
             ),
             { status: 200 },

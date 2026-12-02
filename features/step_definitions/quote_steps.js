@@ -1,17 +1,27 @@
-import { Then, When } from '@cucumber/cucumber';
+import { Given, Then, When } from '@cucumber/cucumber';
 
 import assert from 'node:assert';
 
 import { v4 as uuidv4 } from 'uuid';
 
-import { createObject } from '../support/fixtures.js';
+import { waitForAPObjectInFeed } from '../support/feed.js';
+import { createActivity, createObject } from '../support/fixtures.js';
 import { fetchActivityPub, waitForRequest } from '../support/request.js';
+import { getExternalWiremock } from '../support/wiremock.js';
 
 const QUOTE_CONTEXT = [
     'https://www.w3.org/ns/activitystreams',
     {
+        gts: 'https://gotosocial.org/ns#',
         QuoteRequest: 'https://w3id.org/fep/044f#QuoteRequest',
+        QuoteAuthorization: 'https://w3id.org/fep/044f#QuoteAuthorization',
         quote: { '@id': 'https://w3id.org/fep/044f#quote', '@type': '@id' },
+        quoteAuthorization: {
+            '@id': 'https://w3id.org/fep/044f#quoteAuthorization',
+            '@type': '@id',
+        },
+        interactingObject: { '@id': 'gts:interactingObject', '@type': '@id' },
+        interactionTarget: { '@id': 'gts:interactionTarget', '@type': '@id' },
     },
 ];
 
@@ -133,3 +143,104 @@ Then(
         assert.equal(authorization.interactionTarget, target.id);
     },
 );
+
+Given('{string} has a note {string}', async function (actorName, noteName) {
+    const actor = this.actors[actorName];
+    if (!actor) {
+        throw new Error(
+            `Actor ${actorName} not found - did you forget a step?`,
+        );
+    }
+
+    this.objects[noteName] = await createObject('Note', actor, {
+        content: 'Quote me',
+    });
+});
+
+async function createQuote(actorName, targetName, quoteName, approved) {
+    const actor = this.actors[actorName];
+    if (!actor) {
+        throw new Error(
+            `Actor ${actorName} not found - did you forget a step?`,
+        );
+    }
+    const target = this.objects[targetName];
+    if (!target) {
+        throw new Error(`Object ${targetName} not found`);
+    }
+
+    const authorizationId = approved
+        ? `${process.env.URL_EXTERNAL_ACTIVITY_PUB}/quote-authorization/${uuidv4()}`
+        : null;
+
+    const quote = await createObject('Note', actor, {
+        content: '<p>Look at this</p>',
+        extraProps: {
+            '@context': QUOTE_CONTEXT,
+            quote: target.id,
+            ...(authorizationId && { quoteAuthorization: authorizationId }),
+        },
+    });
+
+    if (authorizationId) {
+        // The quoted author's server publishes the authorization
+        await getExternalWiremock().register(
+            {
+                method: 'GET',
+                endpoint: new URL(authorizationId).pathname,
+            },
+            {
+                status: 200,
+                body: {
+                    '@context': QUOTE_CONTEXT,
+                    type: 'QuoteAuthorization',
+                    id: authorizationId,
+                    attributedTo: target.attributedTo,
+                    interactingObject: quote.id,
+                    interactionTarget: target.id,
+                },
+                headers: {
+                    'Content-Type': 'application/activity+json',
+                },
+            },
+        );
+    }
+
+    this.objects[quoteName] = quote;
+    this.activities[quoteName] = await createActivity('Create', quote, actor);
+}
+
+Given(
+    '{string} quotes {string} in {string} with approval',
+    async function (actorName, targetName, quoteName) {
+        await createQuote.call(this, actorName, targetName, quoteName, true);
+    },
+);
+
+Given(
+    '{string} quotes {string} in {string} without approval',
+    async function (actorName, targetName, quoteName) {
+        await createQuote.call(this, actorName, targetName, quoteName, false);
+    },
+);
+
+Then(
+    'the note {string} in our feed quotes {string}',
+    async function (noteName, targetName) {
+        const note = this.objects[noteName];
+        const target = this.objects[targetName];
+
+        const found = await waitForAPObjectInFeed(note.id);
+
+        assert.equal(found.quote?.id, target.id);
+        assert.equal(found.quote.content, target.content);
+    },
+);
+
+Then('the note {string} in our feed has no quote', async function (noteName) {
+    const note = this.objects[noteName];
+
+    const found = await waitForAPObjectInFeed(note.id);
+
+    assert.equal(found.quote, null);
+});

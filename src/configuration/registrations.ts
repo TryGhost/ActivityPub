@@ -77,6 +77,7 @@ import { AccountSearchView } from '@/http/api/views/account.search.view';
 import { AccountView } from '@/http/api/views/account.view';
 import { BlocksView } from '@/http/api/views/blocks.view';
 import { ExploreView } from '@/http/api/views/explore.view';
+import { QuotedPostView } from '@/http/api/views/quoted-post.view';
 import { RecommendationsView } from '@/http/api/views/recommendations.view';
 import { ReplyChainView } from '@/http/api/views/reply.chain.view';
 import { TopicView } from '@/http/api/views/topic.view';
@@ -455,6 +456,7 @@ export function registerDependencies(
         asClass(AccountSearchView).singleton(),
     );
     container.register('blocksView', asClass(BlocksView).singleton());
+    container.register('quotedPostView', asClass(QuotedPostView).singleton());
     container.register('replyChainView', asClass(ReplyChainView).singleton());
 
     container.register('blockController', asClass(BlockController).singleton());
