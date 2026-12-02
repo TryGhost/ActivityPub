@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import EventEmitter from 'node:events';
 
-import { Delete, Follow, Reject } from '@fedify/vocab';
+import { Create, Delete, Follow, Reject } from '@fedify/vocab';
 
 import { AccountEntity } from '@/account/account.entity';
 import type { AccountService } from '@/account/account.service';
@@ -744,7 +744,11 @@ describe('FediverseBridge', () => {
             );
         };
 
-        const getPost = (audience: Audience, inReplyTo: number | null) => {
+        const getPost = (
+            audience: Audience,
+            inReplyTo: number | null,
+            deleted = false,
+        ) => {
             const author = Object.create(AccountEntity);
             author.id = 123;
             author.username = 'testuser';
@@ -765,6 +769,7 @@ describe('FediverseBridge', () => {
             post.mentions = [];
             post.uuid = 'cb1e7e92-5560-4ceb-9272-7e9d0e2a7da4';
             post.publishedAt = new Date('2025-01-01T00:00:00Z');
+            post.deleted = deleted;
 
             return post as Post;
         };
@@ -935,6 +940,105 @@ describe('FediverseBridge', () => {
             expect(sendActivity.mock.calls.map((call) => call[1])).toEqual([
                 'followers',
             ]);
+        });
+
+        describe('deleting a post while it is being shared', () => {
+            // Lets a test hold a handler at a step until it has run the other
+            // handler. Not Promise.withResolvers, as the TS target is es2023.
+            const createDeferred = () => {
+                let resolve!: () => void;
+                const promise = new Promise<void>((r) => {
+                    resolve = r;
+                });
+
+                return { promise, resolve };
+            };
+
+            it('should not send the post to the relays if it is deleted before the share is recorded', async () => {
+                const sendActivity = vi.spyOn(context, 'sendActivity');
+                const post = getPost(Audience.Public, null);
+                const deletedPost = getPost(Audience.Public, null, true);
+                const markerReached = createDeferred();
+                const markerReleased = createDeferred();
+
+                // Hold the create after its relay check but before it records
+                // the post as shared, which is where a deletion finds no marker
+                vi.spyOn(relaySharing, 'addSharedPost').mockImplementation(
+                    async (postId) => {
+                        markerReached.resolve();
+                        await markerReleased.promise;
+                        relaySharing.postIds.add(postId);
+                    },
+                );
+                vi.mocked(postRepository.getById).mockResolvedValue(post);
+
+                const created = handle(
+                    PostCreatedEvent.getName(),
+                    new PostCreatedEvent(456),
+                );
+                await markerReached.promise;
+
+                vi.mocked(postRepository.getById).mockResolvedValue(
+                    deletedPost,
+                );
+                await handlePostDeleted(deletedPost);
+
+                markerReleased.resolve();
+                await created;
+
+                expect(
+                    sendActivity.mock.calls.filter(
+                        (call) => call[1] !== 'followers',
+                    ),
+                ).toEqual([]);
+            });
+
+            it('should send the deletion to the relays if it is handled while the post is being sent to them', async () => {
+                const post = getPost(Audience.Public, null);
+                const deletedPost = getPost(Audience.Public, null, true);
+                const deliveryReached = createDeferred();
+                const deliveryReleased = createDeferred();
+                let isFirstRelayDelivery = true;
+
+                const sendActivity = vi
+                    .spyOn(context, 'sendActivity')
+                    .mockImplementation((async (
+                        _sender: unknown,
+                        recipients: unknown,
+                    ) => {
+                        if (
+                            recipients !== 'followers' &&
+                            isFirstRelayDelivery
+                        ) {
+                            isFirstRelayDelivery = false;
+                            deliveryReached.resolve();
+                            await deliveryReleased.promise;
+                        }
+                    }) as never);
+                vi.mocked(postRepository.getById).mockResolvedValue(post);
+
+                const created = handle(
+                    PostCreatedEvent.getName(),
+                    new PostCreatedEvent(456),
+                );
+                await deliveryReached.promise;
+
+                vi.mocked(postRepository.getById).mockResolvedValue(
+                    deletedPost,
+                );
+                await handlePostDeleted(deletedPost);
+
+                deliveryReleased.resolve();
+                await created;
+
+                const activities = sendActivity.mock.calls
+                    .filter((call) => call[1] !== 'followers')
+                    .map((call) => call[2]);
+
+                expect(activities).toHaveLength(2);
+                expect(activities[0]).toBeInstanceOf(Create);
+                expect(activities[1]).toBeInstanceOf(Delete);
+            });
         });
     });
 });

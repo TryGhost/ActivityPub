@@ -22,7 +22,7 @@ import type {
     RelayActivityType,
     RelaySharingService,
 } from '@/integration/relay-sharing.service';
-import { type Post, PostType } from '@/post/post.entity';
+import { Post, PostType } from '@/post/post.entity';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostCreatedEvent } from '@/post/post-created.event';
 import { PostDeletedEvent } from '@/post/post-deleted.event';
@@ -111,10 +111,22 @@ export class FediverseBridge {
             return;
         }
 
-        // Recorded before sending, so the post's deletion is sent even if
-        // this delivery fails
         if (activityType === 'create') {
+            // The marker is written before sending, so the post's deletion is
+            // sent even if this delivery fails.
             await this.relaySharingService.markPostShared(post);
+
+            // The post was read before the marker existed, and a deletion
+            // handled in between found no marker, so it sent nothing to the
+            // relays. Reading the post again after writing the marker leaves
+            // two outcomes whichever handler runs first. Either the deletion
+            // is already committed and we skip the create, or it commits
+            // later and its handler finds the marker.
+            const currentPost = await this.postRepository.getById(post.id);
+
+            if (!currentPost || Post.isDeleted(currentPost)) {
+                return;
+            }
         }
 
         const ctx = this.fedifyContextFactory.getFedifyContext();
