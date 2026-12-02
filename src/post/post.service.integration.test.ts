@@ -1164,6 +1164,33 @@ describe('PostService', () => {
             expect(outbox.items).toHaveLength(0);
             expect(outbox.nextCursor).toBeNull();
         });
+
+        it('includes replies with the post they answer', async () => {
+            const [otherAccount] = await fixtureManager.createInternalAccount();
+            const parent = await fixtureManager.createPost(otherAccount);
+            const reply = await fixtureManager.createReply(account, parent);
+            const original = await fixtureManager.createPost(account);
+            await db('outboxes')
+                .where({ post_id: reply.id })
+                .update({ published_at: new Date(Date.now() - 60_000) });
+
+            const outbox = await postService.getOutboxForAccount(
+                account.id,
+                null,
+                10,
+            );
+
+            expect(
+                outbox.items.map((item) => [
+                    item.post.id,
+                    item.type,
+                    item.inReplyTo?.href ?? null,
+                ]),
+            ).toEqual([
+                [original.id, OutboxType.Original, null],
+                [reply.id, OutboxType.Reply, parent.apId.href],
+            ]);
+        });
     });
 
     describe('getOutboxItemCount', () => {
@@ -1177,6 +1204,17 @@ describe('PostService', () => {
             const count = await postService.getOutboxItemCount(account.id);
 
             expect(count).toBe(3);
+        });
+
+        it('counts replies', async () => {
+            const [otherAccount] = await fixtureManager.createInternalAccount();
+            const parent = await fixtureManager.createPost(otherAccount);
+            await fixtureManager.createPost(account);
+            await fixtureManager.createReply(account, parent);
+
+            const count = await postService.getOutboxItemCount(account.id);
+
+            expect(count).toBe(2);
         });
 
         it('should return zero for account with no posts', async () => {
