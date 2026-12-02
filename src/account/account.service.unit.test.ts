@@ -625,13 +625,42 @@ describe('AccountService', () => {
     });
 
     describe('updateAccountByApId', () => {
+        it('should not update an internal account', async () => {
+            const account = {
+                isInternal: true,
+                username: 'alice',
+                updateProfile: vi.fn(),
+            } as unknown as AccountEntity;
+
+            vi.mocked(knexAccountRepository.getByApId).mockImplementation(() =>
+                Promise.resolve(account),
+            );
+
+            const result = await accountService.updateAccountByApId(
+                new URL('https://ghost.example/.ghost/activitypub/users/index'),
+                {
+                    name: 'Alice',
+                    bio: 'Updated bio',
+                    username: 'alice',
+                    avatarUrl: null,
+                    bannerImageUrl: null,
+                    url: null,
+                    customFields: { foo: 'bar' },
+                },
+            );
+
+            expect(result).toEqual(error('account-is-internal'));
+            expect(account.updateProfile).not.toHaveBeenCalled();
+            expect(knexAccountRepository.save).not.toHaveBeenCalled();
+        });
+
         it('should update the account with the provided data', async () => {
             const updated = {
                 isInternal: true,
                 username: 'alice',
             } as unknown as AccountEntity;
             const account = {
-                isInternal: true,
+                isInternal: false,
                 username: 'alice',
                 updateProfile: vi.fn().mockReturnValue(updated),
             } as unknown as AccountEntity;
@@ -669,7 +698,7 @@ describe('AccountService', () => {
 
         it('should handle empty values for avatarUrl, bannerImageUrl, url, and customFields', async () => {
             const account = {
-                isInternal: true,
+                isInternal: false,
                 username: 'alice',
                 updateProfile: vi.fn().mockReturnValue({
                     isInternal: true,

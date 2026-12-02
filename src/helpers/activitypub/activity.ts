@@ -19,6 +19,7 @@ import { type Post, PostType } from '@/post/post.entity';
 async function getFedifyObjectForPost(
     post: Post,
     ctx: FedifyContext,
+    replyTarget: URL | null = null,
 ): Promise<{ fedifyObject: FedifyNote | Article; ccs: URL[] }> {
     let fedifyObject: FedifyNote | Article;
     let mentions: Mention[] = [];
@@ -44,6 +45,7 @@ async function getFedifyObjectForPost(
             id: post.apId,
             attribution: post.author.apId,
             content: post.content,
+            replyTarget,
             summary: post.summary,
             published: Temporal.Instant.from(post.publishedAt.toISOString()),
             updated: updatedAt,
@@ -92,8 +94,14 @@ async function getFedifyObjectForPost(
 export async function buildCreateActivityAndObjectFromPost(
     post: Post,
     ctx: FedifyContext,
+    /** The post a reply answers, which the Post entity only knows by its database id */
+    replyTarget: URL | null = null,
 ): Promise<{ createActivity: Create; fedifyObject: FedifyNote | Article }> {
-    const { fedifyObject, ccs } = await getFedifyObjectForPost(post, ctx);
+    const { fedifyObject, ccs } = await getFedifyObjectForPost(
+        post,
+        ctx,
+        replyTarget,
+    );
     const createActivity = new Create({
         id: ctx.getObjectUri(Create, { id: post.uuid }),
         actor: post.author.apId,

@@ -37,7 +37,7 @@ import { isEqual } from '@/helpers/uri';
 import type { HostDataContextLoader } from '@/http/host-data-context-loader';
 import { lookupActor, lookupObject } from '@/lookup-helpers';
 import type { ModerationService } from '@/moderation/moderation.service';
-import { OutboxType, type Post } from '@/post/post.entity';
+import { OutboxType } from '@/post/post.entity';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import type { PostService } from '@/post/post.service';
 
@@ -1198,12 +1198,13 @@ export function createOutboxDispatcher(
             ACTIVITYPUB_COLLECTION_PAGE_SIZE,
         );
         const outboxItems = await Promise.all(
-            outbox.items.map(async (item: { post: Post; type: OutboxType }) => {
-                if (item.type === OutboxType.Original) {
+            outbox.items.map(async (item) => {
+                if (item.type !== OutboxType.Repost) {
                     const { createActivity } =
                         await buildCreateActivityAndObjectFromPost(
                             item.post,
                             ctx,
+                            item.inReplyTo,
                         );
                     return createActivity;
                 }
