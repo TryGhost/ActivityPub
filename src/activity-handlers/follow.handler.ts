@@ -1,4 +1,4 @@
-import { Accept, type Actor, type Follow, Reject } from '@fedify/vocab';
+import { Accept, type Actor, Follow, Reject } from '@fedify/vocab';
 import { v4 as uuidv4 } from 'uuid';
 
 import type { AccountService } from '@/account/account.service';
@@ -114,7 +114,7 @@ export class FollowHandler {
         const accept = new Accept({
             id: acceptId,
             actor: follow.objectId,
-            object: follow,
+            object: this.referenceFollow(follow, sender),
         });
         const acceptJson = await accept.toJsonLd();
 
@@ -133,12 +133,20 @@ export class FollowHandler {
         const reject = new Reject({
             id: rejectId,
             actor: follow.objectId,
-            object: follow,
+            object: this.referenceFollow(follow, sender),
         });
         const rejectJson = await reject.toJsonLd();
 
         await ctx.data.globaldb.set([reject.id!.href], rejectJson);
 
         await ctx.sendActivity({ identifier }, sender, reject);
+    }
+
+    private referenceFollow(follow: Follow, sender: Actor): Follow {
+        return new Follow({
+            id: follow.id,
+            actor: sender.id,
+            object: follow.objectId,
+        });
     }
 }
