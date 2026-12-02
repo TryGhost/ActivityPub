@@ -30,6 +30,25 @@ function forceHttps(fetch: FetchHandler): FetchHandler {
     };
 }
 
+/**
+ * Reject requests whose `Host` header is not the normalised host of the
+ * request URL, so that everything reading either one sees the same host.
+ *
+ * This must run after `behindProxy`, which copies `X-Forwarded-Host` into
+ * both the request URL and the `Host` header.
+ */
+function requireCanonicalHost(fetch: FetchHandler): FetchHandler {
+    return (request: Request) => {
+        const host = request.headers.get('host');
+
+        if (host !== null && host.toLowerCase() !== new URL(request.url).host) {
+            return new Response('Invalid Host header', { status: 400 });
+        }
+
+        return fetch(request);
+    };
+}
+
 function forceAcceptHeader(fetch: FetchHandler): FetchHandler {
     return (request: Request) => {
         request.headers.set('accept', 'application/activity+json');
@@ -51,7 +70,7 @@ export function createFetchHandler(
     environment: string | undefined,
     fetch: FetchHandler,
 ): FetchHandler {
-    const proxiedFetch = behindProxy(fetch);
+    const proxiedFetch = behindProxy(requireCanonicalHost(fetch));
 
     return forceAcceptHeader(
         isLocalEnvironment(environment)
