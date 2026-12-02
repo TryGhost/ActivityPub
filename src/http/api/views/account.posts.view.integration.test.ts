@@ -97,6 +97,42 @@ describe('AccountPostsView', () => {
             });
         });
 
+        it('should sanitise stored post content', async () => {
+            if (!accountEntity || !siteDefaultAccount) {
+                throw new Error('Required accounts not found');
+            }
+
+            const post = Post.createFromData(accountEntity, {
+                type: PostType.Note,
+                content: 'Test content',
+                url: new URL('https://example.com/post/1'),
+                apId: new URL('https://example.com/post/1'),
+                publishedAt: new Date(),
+                audience: Audience.Public,
+            });
+
+            await postRepository.save(post);
+
+            await db('posts').where({ id: post.id }).update({
+                content:
+                    '<p id="intro" class="lead" style="color:red"><a href="https://example.com" class="button">link</a></p>',
+            });
+
+            const result = await viewer.getPostsByApId(
+                accountEntity.apId,
+                accountEntity,
+                siteDefaultAccount,
+                10,
+                null,
+            );
+
+            const value = getValue(result as [null, AccountPosts]);
+
+            expect(value.results[0].content).toBe(
+                '<p><a href="https://example.com">link</a></p>',
+            );
+        });
+
         it('should handle empty results', async () => {
             if (!accountEntity || !siteDefaultAccount) {
                 throw new Error('Required accounts not found');

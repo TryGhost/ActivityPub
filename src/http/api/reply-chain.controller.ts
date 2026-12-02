@@ -20,6 +20,7 @@ export class ReplyChainController {
             account.id,
             new URL(postApId),
             ctx.req.query('next'),
+            ctx.req.query('format') === 'reader',
         );
 
         if (isError(replyChainResult)) {

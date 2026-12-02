@@ -5,7 +5,7 @@ import type { Account } from '@/account/account.entity';
 import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { error, getValue, isError, ok, type Result } from '@/core/result';
-import { normalizePlainText, sanitizeHtml } from '@/helpers/html';
+import { normalizePlainText, sanitizeHtmlForInline } from '@/helpers/html';
 import type { PostDTO } from '@/http/api/types';
 import { ContentPreparer } from '@/post/content';
 import {
@@ -530,7 +530,7 @@ export class AccountPostsView {
                 }
 
                 if (activity?.object?.content) {
-                    activity.object.content = sanitizeHtml(
+                    activity.object.content = sanitizeHtmlForInline(
                         activity.object.content,
                     );
                 }
@@ -796,7 +796,7 @@ export class AccountPostsView {
             summary: result.post_summary ?? null,
             sensitive: Boolean(result.post_sensitive),
             contentWarning: result.post_content_warning ?? null,
-            content: result.post_content ?? '',
+            content: sanitizeHtmlForInline(result.post_content ?? ''),
             url: result.post_url,
             featureImageUrl: result.post_image_url ?? null,
             publishedAt: result.post_published_at,
