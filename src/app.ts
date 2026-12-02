@@ -23,6 +23,8 @@ import {
     Like,
     Move,
     Note,
+    QuoteAuthorization,
+    QuoteRequest,
     Reject,
     Undo,
     Update,
@@ -59,11 +61,13 @@ import type { CreateHandler } from '@/activity-handlers/create.handler';
 import type { DeleteHandler } from '@/activity-handlers/delete.handler';
 import type { FollowHandler } from '@/activity-handlers/follow.handler';
 import type { MoveHandler } from '@/activity-handlers/move.handler';
+import type { QuoteRequestHandler } from '@/activity-handlers/quote-request.handler';
 import type { UpdateHandler } from '@/activity-handlers/update.handler';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import type { FediverseBridge } from '@/activitypub/fediverse-bridge';
 import type { NodeInfoDispatcher } from '@/activitypub/nodeinfo.dispatcher';
 import type { DeleteDispatcher } from '@/activitypub/object-dispatchers/delete.dispatcher';
+import type { QuoteAuthorizationDispatcher } from '@/activitypub/object-dispatchers/quote-authorization.dispatcher';
 import { container } from '@/configuration/container';
 import { registerDependencies } from '@/configuration/registrations';
 import { knex } from '@/db';
@@ -101,6 +105,7 @@ import type { createIncomingPubSubMessageHandler } from '@/events/pubsub-http';
 import type { FeedUpdateService } from '@/feed/feed-update.service';
 import type { FlagService } from '@/flag/flag.service';
 import type { GhostPostService } from '@/ghost/ghost-post.service';
+import { withInteractionPolicy } from '@/helpers/activitypub/activity';
 import { getTraceContext } from '@/helpers/context-header';
 import { isLocalEnvironment } from '@/helpers/environment';
 import { AccountController } from '@/http/api/account.controller';
@@ -472,6 +477,19 @@ inboxListener
             }),
         ),
     )
+    .onError(inboxErrorHandler)
+    .on(
+        QuoteRequest,
+        ensureCorrectContext(
+            spanWrapper((ctx: FedifyContext, activity: QuoteRequest) => {
+                const quoteRequestHandler =
+                    container.resolve<QuoteRequestHandler>(
+                        'quoteRequestHandler',
+                    );
+                return quoteRequestHandler.handle(ctx, activity);
+            }),
+        ),
+    )
     .onError(inboxErrorHandler);
 
 globalFedify
@@ -554,12 +572,16 @@ globalFedify
 globalFedify.setObjectDispatcher(
     Article,
     '/.ghost/activitypub/article/{id}',
-    spanWrapper(articleDispatcher),
+    spanWrapper(async (ctx: FedifyRequestContext, data: Record<'id', string>) =>
+        withInteractionPolicy(await articleDispatcher(ctx, data)),
+    ),
 );
 globalFedify.setObjectDispatcher(
     Note,
     '/.ghost/activitypub/note/{id}',
-    spanWrapper(noteDispatcher),
+    spanWrapper(async (ctx: FedifyRequestContext, data: Record<'id', string>) =>
+        withInteractionPolicy(await noteDispatcher(ctx, data)),
+    ),
 );
 globalFedify.setObjectDispatcher(
     Follow,
@@ -614,6 +636,17 @@ globalFedify.setObjectDispatcher(
     Move,
     '/.ghost/activitypub/move/{id}',
     spanWrapper(dispatchMoveActivity),
+);
+globalFedify.setObjectDispatcher(
+    QuoteAuthorization,
+    '/.ghost/activitypub/quote-authorization/{id}',
+    spanWrapper((ctx: FedifyRequestContext, data: Record<'id', string>) => {
+        const quoteAuthorizationDispatcher =
+            container.resolve<QuoteAuthorizationDispatcher>(
+                'quoteAuthorizationDispatcher',
+            );
+        return quoteAuthorizationDispatcher.dispatch(ctx, data);
+    }),
 );
 globalFedify.setNodeInfoDispatcher(
     '/.ghost/activitypub/nodeinfo/2.1',

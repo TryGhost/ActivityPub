@@ -19,7 +19,10 @@ import { ACTOR_DEFAULT_HANDLE } from '@/constants';
 import { exhaustiveCheck, getError, getValue, isError } from '@/core/result';
 import { parseURL } from '@/core/url';
 import { getRelatedActivities } from '@/db';
-import { buildAnnounceActivityForPost } from '@/helpers/activitypub/activity';
+import {
+    buildAnnounceActivityForPost,
+    getInteractionPolicyForPost,
+} from '@/helpers/activitypub/activity';
 import { getHandle } from '@/helpers/activitypub/actor';
 import { postToDTO } from '@/http/api/helpers/post';
 import { requireParam } from '@/http/api/helpers/request';
@@ -498,6 +501,7 @@ export class PostController {
             tags: mentions,
             to: to,
             ccs: cc,
+            interactionPolicy: getInteractionPolicyForPost(newReply),
         });
 
         const create = new Create({

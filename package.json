@@ -68,6 +68,7 @@
   "dependencies": {
     "@fedify/fedify": "2.4.6",
     "@fedify/hono": "2.4.6",
+    "@fedify/interaction-controls": "2.4.6",
     "@fedify/redis": "2.4.6",
     "@fedify/vocab": "2.4.6",
     "@fedify/vocab-runtime": "2.4.6",
