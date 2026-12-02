@@ -537,6 +537,106 @@ describe('Post', () => {
         });
     });
 
+    describe('quotes we write', () => {
+        const authorization = new URL('https://foobar.com/authorizations/1');
+
+        async function quotedPost(url: URL | null = null) {
+            const quoted = Post.createFromData(await externalAccount(), {
+                type: PostType.Note,
+                content: 'Quote me',
+                apId: new URL('https://foobar.com/notes/1'),
+                url,
+            });
+            // Stands in for the id the repository assigns on save
+            Object.assign(quoted, { id: 7 });
+            return quoted;
+        }
+
+        it('creates a pending quote with a fallback link to the quoted post', async () => {
+            const quoted = await quotedPost(
+                new URL('https://foobar.com/@foobar/1?a=1&b=2'),
+            );
+
+            const note = Post.createNote(
+                await internalAccount(),
+                'My take',
+                undefined,
+                [],
+                quoted,
+            );
+
+            expect(note.quote).toEqual({
+                id: 7,
+                apId: quoted.apId,
+                authorization: null,
+            });
+            expect(note.isQuotePending).toBe(true);
+            expect(note.content).toBe(
+                '<p class="quote-inline">RE: <a href="https://foobar.com/@foobar/1?a=1&amp;b=2">https://foobar.com/@foobar/1?a=1&amp;b=2</a></p><p>My take</p>',
+            );
+        });
+
+        it('refuses to quote a post that has not been stored', async () => {
+            const account = await internalAccount();
+            const quoted = Post.createNote(account, 'Unsaved');
+
+            expect(() =>
+                Post.createNote(account, 'My take', undefined, [], quoted),
+            ).toThrow('Cannot quote a Post without an id');
+        });
+
+        it('stores the authorization once the quoted author approves', async () => {
+            const note = Post.createNote(
+                await internalAccount(),
+                'My take',
+                undefined,
+                [],
+                await quotedPost(),
+            );
+
+            note.approveQuote(authorization);
+
+            expect(note.quote?.authorization).toEqual(authorization);
+            expect(note.isQuotePending).toBe(false);
+            expect(note.isQuoteDirty).toBe(true);
+            expect(() => note.approveQuote(authorization)).toThrow(
+                'Post has no pending quote to approve',
+            );
+        });
+
+        it('drops a pending quote and keeps the fallback link', async () => {
+            const note = Post.createNote(
+                await internalAccount(),
+                'My take',
+                undefined,
+                [],
+                await quotedPost(),
+            );
+
+            note.removeQuote();
+
+            expect(note.quote).toBeNull();
+            expect(note.isQuoteDirty).toBe(true);
+            expect(note.content).toContain('class="quote-inline"');
+        });
+
+        it('keeps an approved quote when a rejection arrives', async () => {
+            const note = Post.createNote(
+                await internalAccount(),
+                'My take',
+                undefined,
+                [],
+                await quotedPost(),
+            );
+            note.approveQuote(authorization);
+
+            expect(() => note.removeQuote()).toThrow(
+                'Post has no pending quote to remove',
+            );
+            expect(note.quote?.authorization).toEqual(authorization);
+        });
+    });
+
     it('should correctly create an article from a Ghost Post', async () => {
         const account = await internalAccount();
         const ghostPost = {

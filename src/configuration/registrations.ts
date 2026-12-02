@@ -20,6 +20,7 @@ import { DeleteHandler } from '@/activity-handlers/delete.handler';
 import { FollowHandler } from '@/activity-handlers/follow.handler';
 import { MoveHandler } from '@/activity-handlers/move.handler';
 import { QuoteRequestHandler } from '@/activity-handlers/quote-request.handler';
+import { QuoteResponseHandler } from '@/activity-handlers/quote-response.handler';
 import { UpdateHandler } from '@/activity-handlers/update.handler';
 import { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { FediverseBridge } from '@/activitypub/fediverse-bridge';
@@ -28,6 +29,7 @@ import { NodeInfoDispatcher } from '@/activitypub/nodeinfo.dispatcher';
 import { NodeInfoService } from '@/activitypub/nodeinfo.service';
 import { DeleteDispatcher } from '@/activitypub/object-dispatchers/delete.dispatcher';
 import { QuoteAuthorizationDispatcher } from '@/activitypub/object-dispatchers/quote-authorization.dispatcher';
+import { QuoteRequestDispatcher } from '@/activitypub/object-dispatchers/quote-request.dispatcher';
 import type { ContextData } from '@/app';
 import { AsyncEvents } from '@/core/events';
 import {
@@ -474,6 +476,10 @@ export function registerDependencies(
         'quoteRequestHandler',
         asClass(QuoteRequestHandler).singleton(),
     );
+    container.register(
+        'quoteResponseHandler',
+        asClass(QuoteResponseHandler).singleton(),
+    );
     container.register('updateHandler', asClass(UpdateHandler).singleton());
     container.register(
         'deleteDispatcher',
@@ -482,6 +488,10 @@ export function registerDependencies(
     container.register(
         'quoteAuthorizationDispatcher',
         asClass(QuoteAuthorizationDispatcher).singleton(),
+    );
+    container.register(
+        'quoteRequestDispatcher',
+        asClass(QuoteRequestDispatcher).singleton(),
     );
 
     container.register(

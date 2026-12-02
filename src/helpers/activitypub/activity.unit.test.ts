@@ -298,6 +298,67 @@ describe('Build activity', () => {
                 expect(fedifyObject.interactionPolicy).toBeNull();
             });
         });
+
+        describe('quote', () => {
+            const quotedApId = new URL('https://remote.example/notes/1');
+            const authorizationId = new URL(
+                'https://remote.example/authorizations/1',
+            );
+
+            function createQuotingPost(authorization: URL | null) {
+                const author = Object.create(AccountEntity);
+                author.apId = new URL('https://example.com/user/foo');
+                author.apFollowers = new URL(
+                    'https://example.com/user/foo/followers',
+                );
+
+                const post = Object.create(Post);
+                post.id = 'post-123';
+                post.author = author;
+                post.type = PostType.Note;
+                post.content = 'Post content';
+                post.apId = new URL('https://example.com/post/post-123');
+                post.mentions = [];
+                post.uuid = 'cb1e7e92-5560-4ceb-9272-7e9d0e2a7da4';
+                post.publishedAt = new Date('2025-01-01T00:00:00Z');
+                post.audience = Audience.Public;
+                post.quote = { id: 1, apId: quotedApId, authorization };
+
+                return post;
+            }
+
+            it('publishes a pending quote without an authorization', async () => {
+                const { fedifyObject } =
+                    await buildCreateActivityAndObjectFromPost(
+                        createQuotingPost(null),
+                        context,
+                    );
+
+                const json = (await fedifyObject.toJsonLd()) as Record<
+                    string,
+                    unknown
+                >;
+
+                expect(json.quote).toEqual(quotedApId.href);
+                expect(json.quoteAuthorization).toBeUndefined();
+            });
+
+            it('publishes the authorization of an approved quote', async () => {
+                const { fedifyObject } =
+                    await buildCreateActivityAndObjectFromPost(
+                        createQuotingPost(authorizationId),
+                        context,
+                    );
+
+                const json = (await fedifyObject.toJsonLd()) as Record<
+                    string,
+                    unknown
+                >;
+
+                expect(json.quote).toEqual(quotedApId.href);
+                expect(json.quoteAuthorization).toEqual(authorizationId.href);
+            });
+        });
     });
 
     describe('buildUpdateActivityAndObjectFromPost', () => {

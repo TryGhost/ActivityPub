@@ -104,6 +104,10 @@ export async function getFedifyObjectForPost(
             to: PUBLIC_COLLECTION,
             ccs: ccs,
             interactionPolicy: getInteractionPolicyForPost(post),
+            // FEP-044f: the authorization is added once the quoted author
+            // approves, and the quote is dropped if they reject it
+            quote: post.quote?.apId ?? null,
+            quoteAuthorization: post.quote?.authorization ?? null,
         });
     } else if (post.type === PostType.Article) {
         const preview = new FedifyNote({

@@ -62,12 +62,14 @@ import type { DeleteHandler } from '@/activity-handlers/delete.handler';
 import type { FollowHandler } from '@/activity-handlers/follow.handler';
 import type { MoveHandler } from '@/activity-handlers/move.handler';
 import type { QuoteRequestHandler } from '@/activity-handlers/quote-request.handler';
+import { QuoteResponseHandler } from '@/activity-handlers/quote-response.handler';
 import type { UpdateHandler } from '@/activity-handlers/update.handler';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import type { FediverseBridge } from '@/activitypub/fediverse-bridge';
 import type { NodeInfoDispatcher } from '@/activitypub/nodeinfo.dispatcher';
 import type { DeleteDispatcher } from '@/activitypub/object-dispatchers/delete.dispatcher';
 import type { QuoteAuthorizationDispatcher } from '@/activitypub/object-dispatchers/quote-authorization.dispatcher';
+import type { QuoteRequestDispatcher } from '@/activitypub/object-dispatchers/quote-request.dispatcher';
 import { container } from '@/configuration/container';
 import { registerDependencies } from '@/configuration/registrations';
 import { knex } from '@/db';
@@ -386,6 +388,12 @@ inboxListener
         Accept,
         ensureCorrectContext(
             spanWrapper((ctx: FedifyContext, activity: Accept) => {
+                if (QuoteResponseHandler.isQuoteResponse(ctx, activity)) {
+                    return container
+                        .resolve<QuoteResponseHandler>('quoteResponseHandler')
+                        .handleAccept(ctx, activity);
+                }
+
                 const acceptHandler =
                     container.resolve<ReturnType<typeof createAcceptHandler>>(
                         'acceptHandler',
@@ -487,6 +495,22 @@ inboxListener
                         'quoteRequestHandler',
                     );
                 return quoteRequestHandler.handle(ctx, activity);
+            }),
+        ),
+    )
+    .onError(inboxErrorHandler)
+    .on(
+        Reject,
+        ensureCorrectContext(
+            spanWrapper(async (ctx: FedifyContext, activity: Reject) => {
+                // Rejects of anything other than our QuoteRequests are ignored
+                if (!QuoteResponseHandler.isQuoteResponse(ctx, activity)) {
+                    return;
+                }
+
+                return container
+                    .resolve<QuoteResponseHandler>('quoteResponseHandler')
+                    .handleReject(ctx, activity);
             }),
         ),
     )
@@ -646,6 +670,15 @@ globalFedify.setObjectDispatcher(
                 'quoteAuthorizationDispatcher',
             );
         return quoteAuthorizationDispatcher.dispatch(ctx, data);
+    }),
+);
+globalFedify.setObjectDispatcher(
+    QuoteRequest,
+    '/.ghost/activitypub/quote-request/{id}',
+    spanWrapper((ctx: FedifyRequestContext, data: Record<'id', string>) => {
+        const quoteRequestDispatcher =
+            container.resolve<QuoteRequestDispatcher>('quoteRequestDispatcher');
+        return quoteRequestDispatcher.dispatch(ctx, data);
     }),
 );
 globalFedify.setNodeInfoDispatcher(

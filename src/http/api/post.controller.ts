@@ -129,7 +129,7 @@ export class PostController {
         const account = ctx.get('account');
 
         const quotes = await this.quotedPostView.getByIds(
-            [post.quote],
+            [post.quote?.id ?? null],
             account.id,
         );
 
@@ -161,7 +161,7 @@ export class PostController {
                     quote:
                         post.quote === null
                             ? null
-                            : (quotes.get(post.quote) ?? null),
+                            : (quotes.get(post.quote.id) ?? null),
                 }),
             ),
             { status: 200 },
@@ -298,6 +298,93 @@ export class PostController {
             repostedBy: null,
             followingAuthor: false,
             followingReposter: false,
+        });
+
+        return new Response(JSON.stringify({ post: postDTO }), {
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            status: 200,
+        });
+    }
+
+    /**
+     * Handle a request to quote a post (FEP-044f)
+     */
+    @APIRoute('POST', 'actions/quote/:id')
+    @RequireRoles(GhostRole.Owner, GhostRole.Administrator)
+    async handleCreateQuote(ctx: AppContext) {
+        const account = ctx.get('account');
+        const quotedApId = parseURL(
+            decodeURIComponent(requireParam(ctx, 'id')),
+        );
+
+        if (!quotedApId) {
+            return BadRequest('ID should be a valid URL');
+        }
+
+        let data: z.infer<typeof NoteSchema>;
+
+        try {
+            data = NoteSchema.parse((await ctx.req.json()) as unknown);
+        } catch {
+            return BadRequest('Invalid request format');
+        }
+
+        const postResult = await this.postService.createQuote(
+            account,
+            data.content,
+            quotedApId,
+            getImages(data),
+        );
+
+        if (isError(postResult)) {
+            const error = getError(postResult);
+            switch (error) {
+                case 'upstream-error':
+                case 'not-a-post':
+                case 'missing-author':
+                    ctx.get('logger').info('Cannot quote {postId}: {error}', {
+                        postId: quotedApId.href,
+                        error,
+                    });
+                    return NotFound('Post to quote not found');
+                case 'invalid-url':
+                    return BadRequest('Invalid image URL format');
+                case 'invalid-file-path':
+                    return BadRequest('Invalid image file path');
+                case 'file-not-found':
+                    return BadRequest('Image not found in storage');
+                case 'cannot-interact':
+                    return Forbidden(
+                        'Cannot interact with this account',
+                        'cannot-interact',
+                    );
+                case 'quote-not-allowed':
+                    return Forbidden(
+                        'The author does not allow quoting this post',
+                        'quote-not-allowed',
+                    );
+                default:
+                    return exhaustiveCheck(error);
+            }
+        }
+
+        const post = getValue(postResult);
+
+        const quotes = await this.quotedPostView.getByIds(
+            [post.quote?.id ?? null],
+            account.id,
+        );
+
+        const postDTO = postToDTO(post, {
+            authoredByMe: true,
+            likedByMe: false,
+            repostedByMe: false,
+            repostedBy: null,
+            followingAuthor: false,
+            followingReposter: false,
+            quote: post.quote ? (quotes.get(post.quote.id) ?? null) : null,
         });
 
         return new Response(JSON.stringify({ post: postDTO }), {

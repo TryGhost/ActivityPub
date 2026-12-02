@@ -124,6 +124,21 @@ export interface ImageAttachment {
     altText?: string;
 }
 
+export interface PostQuote {
+    id: number;
+    apId: URL;
+    /**
+     * The quoted author's QuoteAuthorization. Only our own quotes can be
+     * null, while the quoted author has not approved them yet.
+     */
+    authorization: URL | null;
+}
+
+export interface ApprovedQuote {
+    post: Post;
+    authorization: URL;
+}
+
 export type MentionedAccount = Pick<
     Account,
     'id' | 'apId' | 'username' | 'webfingerHost'
@@ -143,7 +158,7 @@ export interface PostData {
     publishedAt?: Date;
     inReplyTo?: Post | null;
     /** The post this post quotes, once the quote has been verified */
-    quote?: Post | null;
+    quote?: ApprovedQuote | null;
     apId?: URL | null;
     attachments?: PostAttachment[] | null;
     mentions?: Mention[] | null;
@@ -226,7 +241,7 @@ export class Post extends BaseEntity {
         public readonly updatedAt: Date | null = null,
         sensitive = false,
         contentWarning: PostContentWarning | null = null,
-        private _quote: number | null = null,
+        private _quote: PostQuote | null = null,
     ) {
         super(id);
         if (uuid === null) {
@@ -472,7 +487,7 @@ export class Post extends BaseEntity {
         return this._updateDirty;
     }
 
-    get quote(): number | null {
+    get quote(): PostQuote | null {
         return this._quote;
     }
 
@@ -480,21 +495,47 @@ export class Post extends BaseEntity {
         return this._quoteDirty;
     }
 
+    get isQuotePending() {
+        return this._quote?.authorization === null;
+    }
+
     /**
      * Attach an approved quote to a post we already stored. Mastodon sends
      * the `Create` before the quoted author approves, and the authorization
      * only arrives in a later `Update`.
      */
-    setQuote(quoted: Post) {
+    setQuote({ post: quoted, authorization }: ApprovedQuote) {
         if (quoted.id === null) {
             throw new Error('Cannot quote a post with no id');
         }
 
-        if (this._quote === quoted.id) {
+        if (
+            this._quote?.id === quoted.id &&
+            this._quote.authorization?.href === authorization.href
+        ) {
             return;
         }
 
-        this._quote = quoted.id;
+        this._quote = { id: quoted.id, apId: quoted.apId, authorization };
+        this._quoteDirty = true;
+    }
+
+    approveQuote(authorization: URL) {
+        if (!this._quote || this._quote.authorization !== null) {
+            throw new Error('Post has no pending quote to approve');
+        }
+
+        this._quote = { ...this._quote, authorization };
+        this._quoteDirty = true;
+    }
+
+    /** The fallback link stays in the content. */
+    removeQuote() {
+        if (!this.isQuotePending) {
+            throw new Error('Post has no pending quote to remove');
+        }
+
+        this._quote = null;
         this._quoteDirty = true;
     }
 
@@ -600,7 +641,7 @@ export class Post extends BaseEntity {
             threadRoot = data.inReplyTo.threadRoot ?? data.inReplyTo.id;
         }
 
-        if (data.quote && !data.quote.id) {
+        if (data.quote && !data.quote.post.id) {
             throw new Error('Cannot quote a Post without an id');
         }
 
@@ -647,7 +688,13 @@ export class Post extends BaseEntity {
             null,
             data.sensitive ?? false,
             contentWarning,
-            data.quote?.id ?? null,
+            data.quote
+                ? {
+                      id: data.quote.post.id as number,
+                      apId: data.quote.post.apId,
+                      authorization: data.quote.authorization,
+                  }
+                : null,
         );
 
         for (const mention of data.mentions ?? []) {
@@ -662,12 +709,17 @@ export class Post extends BaseEntity {
         noteContent: string,
         images: ImageAttachment[] = [],
         mentions: Mention[] = [],
+        quoted?: Post,
     ): Post {
         if (!account.isInternal) {
             throw new Error('createNote is for use with internal accounts');
         }
 
-        const content = ContentPreparer.prepare(noteContent, {
+        if (quoted && quoted.id === null) {
+            throw new Error('Cannot quote a Post without an id');
+        }
+
+        const preparedContent = ContentPreparer.prepare(noteContent, {
             removeGatedContent: false,
             removeMemberContent: false,
             escapeHtml: true,
@@ -677,6 +729,14 @@ export class Post extends BaseEntity {
             addPaidContentMessage: false,
             addMentions: mentions,
         });
+
+        // Servers without quote support show the fallback link instead
+        const content = quoted
+            ? ContentPreparer.prependQuoteFallback(
+                  preparedContent,
+                  quoted.url ?? quoted.apId,
+              )
+            : preparedContent;
 
         const postAttachment = images.map((image) => ({
             type: 'Image',
@@ -707,6 +767,17 @@ export class Post extends BaseEntity {
             null,
             postAttachment,
             null,
+            false,
+            null,
+            false,
+            null,
+            quoted
+                ? {
+                      id: quoted.id as number,
+                      apId: quoted.apId,
+                      authorization: null,
+                  }
+                : null,
         );
 
         for (const mention of mentions) {

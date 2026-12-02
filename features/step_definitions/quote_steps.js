@@ -311,3 +311,172 @@ Then('the note {string} in our feed has no quote', async function (noteName) {
 
     assert.equal(found.quote, null);
 });
+
+Given(
+    '{string} has a note {string} that anyone can quote',
+    async function (actorName, noteName) {
+        const actor = this.actors[actorName];
+        if (!actor) {
+            throw new Error(
+                `Actor ${actorName} not found - did you forget a step?`,
+            );
+        }
+
+        this.objects[noteName] = await createObject('Note', actor, {
+            content: 'Quote me',
+            extraProps: {
+                '@context': [
+                    'https://www.w3.org/ns/activitystreams',
+                    'https://gotosocial.org/ns',
+                ],
+                interactionPolicy: {
+                    canQuote: {
+                        automaticApproval:
+                            'https://www.w3.org/ns/activitystreams#Public',
+                    },
+                },
+            },
+        });
+    },
+);
+
+When(
+    'we quote {string} in {string} with the content',
+    async function (targetName, quoteName, content) {
+        const target = this.objects[targetName];
+        if (!target) {
+            throw new Error(`Object ${targetName} not found`);
+        }
+
+        this.response = await fetchActivityPub(
+            `https://self.test/.ghost/activitypub/v1/actions/quote/${encodeURIComponent(target.id)}`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ content }),
+            },
+        );
+
+        if (this.response.ok) {
+            const { post } = await this.response.clone().json();
+            this.objects[quoteName] = post;
+        }
+    },
+);
+
+Then(
+    'our quote {string} is waiting for {string}',
+    async function (quoteName, targetName) {
+        const quote = this.objects[quoteName];
+        const target = this.objects[targetName];
+
+        assert.equal(quote.quote?.id, target.id);
+        assert.match(quote.content, /class="quote-inline"/);
+    },
+);
+
+Then(
+    '{string} receives a QuoteRequest for {string}',
+    async function (actorName, quoteName) {
+        const actor = this.actors[actorName];
+        const quote = this.objects[quoteName];
+
+        const call = await waitForRequest(
+            'POST',
+            new URL(actor.inbox).pathname,
+            (call) => {
+                const body = JSON.parse(call.request.body);
+                return (
+                    body.type === 'QuoteRequest' &&
+                    (body.instrument?.id ?? body.instrument) === quote.id
+                );
+            },
+        );
+
+        this.ourQuoteRequest = JSON.parse(call.request.body);
+
+        // Other servers fetch the request to check it is ours
+        const request = await fetchJson(this.ourQuoteRequest.id);
+        assert.equal(request.type, 'QuoteRequest');
+    },
+);
+
+async function answerQuoteRequest(actorName, type, extra = {}) {
+    const actor = this.actors[actorName];
+
+    const response = await fetchActivityPub(
+        'https://self.test/.ghost/activitypub/inbox/index',
+        {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/ld+json' },
+            body: JSON.stringify({
+                '@context': QUOTE_CONTEXT,
+                type,
+                id: `${process.env.URL_EXTERNAL_ACTIVITY_PUB}/${type.toLowerCase()}/${uuidv4()}`,
+                actor: actor.id,
+                object: this.ourQuoteRequest.id,
+                ...extra,
+            }),
+        },
+    );
+    assert.equal(response.status, 202);
+}
+
+When(
+    '{string} accepts the quote of {string}',
+    async function (actorName, targetName) {
+        const target = this.objects[targetName];
+        const quote = { id: this.ourQuoteRequest.instrument.id };
+
+        this.ourQuoteAuthorization = await publishQuoteAuthorization(
+            quote,
+            target,
+        );
+
+        await answerQuoteRequest.call(this, actorName, 'Accept', {
+            result: this.ourQuoteAuthorization,
+        });
+    },
+);
+
+When('{string} rejects the quote', async function (actorName) {
+    await answerQuoteRequest.call(this, actorName, 'Reject');
+});
+
+function waitForQuoteUpdate(actor, quote, matches) {
+    return waitForRequest('POST', new URL(actor.inbox).pathname, (call) => {
+        const body = JSON.parse(call.request.body);
+        return (
+            body.type === 'Update' &&
+            body.object?.id === quote.id &&
+            matches(body.object)
+        );
+    });
+}
+
+Then(
+    '{string} receives an Update approving {string}',
+    async function (actorName, quoteName) {
+        const found = await waitForQuoteUpdate(
+            this.actors[actorName],
+            this.objects[quoteName],
+            (object) =>
+                object.quoteAuthorization === this.ourQuoteAuthorization,
+        );
+
+        assert.ok(found, 'No Update with the quote authorization was sent');
+    },
+);
+
+Then(
+    '{string} receives an Update dropping the quote from {string}',
+    async function (actorName, quoteName) {
+        const found = await waitForQuoteUpdate(
+            this.actors[actorName],
+            this.objects[quoteName],
+            (object) => object.quote === undefined,
+        );
+
+        assert.ok(found, 'No Update without the quote was sent');
+    },
+);

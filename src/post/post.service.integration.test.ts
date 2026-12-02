@@ -1,4 +1,12 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from 'vitest';
 
 import { quoteInteraction } from '@fedify/interaction-controls';
 import {
@@ -38,6 +46,7 @@ import {
 } from '@/post/post.entity';
 import { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostService } from '@/post/post.service';
+import { PostUpdatedEvent } from '@/post/post-updated.event';
 import type { ImageStorageService } from '@/storage/image-storage.service';
 import { createTestDb } from '@/test/db';
 import { createFixtureManager, type FixtureManager } from '@/test/fixtures';
@@ -52,6 +61,7 @@ vi.mock('@fedify/vocab', async () => {
 
 vi.mock('@fedify/interaction-controls', () => ({
     quoteInteraction: {
+        evaluatePolicy: vi.fn(),
         verifyAuthorization: vi.fn(),
     },
 }));
@@ -432,6 +442,241 @@ describe('PostService', () => {
             expect(mentionInDb).not.toBeNull();
             expect(mentionInDb.post_id).toBe(reply.id);
             expect(mentionInDb.account_id).toBe(mentionedAccount.id);
+        });
+    });
+
+    describe('quotes we write', () => {
+        let quotedAuthor: Account;
+        let quoted: Post;
+
+        const authorizationId = new URL(
+            'https://example.com/quote-authorizations/1',
+        );
+
+        beforeEach(async () => {
+            vi.mocked(quoteInteraction.evaluatePolicy).mockReset();
+            vi.mocked(quoteInteraction.verifyAuthorization).mockReset();
+
+            quotedAuthor = await fixtureManager.createExternalAccount();
+            quoted = await fixtureManager.createPost(quotedAuthor);
+
+            vi.mocked(lookupObject).mockResolvedValue(
+                new Note({
+                    id: quoted.apId,
+                    attribution: quotedAuthor.apId,
+                    content: quoted.content,
+                }),
+            );
+            vi.mocked(quoteInteraction.evaluatePolicy).mockResolvedValue({
+                result: 'automatic',
+                reason: { type: 'public' },
+            });
+        });
+
+        afterEach(() => {
+            vi.mocked(lookupObject).mockResolvedValue(null);
+        });
+
+        async function createPendingQuote() {
+            const result = await postService.createQuote(
+                account,
+                'My take',
+                quoted.apId,
+            );
+            if (isError(result)) {
+                throw new Error(`Unexpected error: ${getError(result)}`);
+            }
+            return getValue(result);
+        }
+
+        function mockAuthorizationVerified() {
+            vi.mocked(quoteInteraction.verifyAuthorization).mockResolvedValue({
+                verified: true,
+                authorizationId,
+            } as Awaited<
+                ReturnType<typeof quoteInteraction.verifyAuthorization>
+            >);
+        }
+
+        describe('createQuote', () => {
+            it('stores a pending quote with the fallback link', async () => {
+                const post = await createPendingQuote();
+
+                const saved = await postRepository.getById(post.id);
+                expect(saved?.quote).toEqual({
+                    id: quoted.id,
+                    apId: quoted.apId,
+                    authorization: null,
+                });
+                expect(saved?.content).toBe(
+                    `<p class="quote-inline">RE: <a href="${quoted.url.href}">${quoted.url.href}</a></p><p>My take</p>`,
+                );
+                expect(
+                    vi.mocked(quoteInteraction.evaluatePolicy).mock.calls[0][1],
+                ).toMatchObject({ requester: account.apId });
+            });
+
+            it('refuses to quote a post whose policy does not allow it', async () => {
+                vi.mocked(quoteInteraction.evaluatePolicy).mockResolvedValue({
+                    result: 'denied',
+                    reason: { type: 'missingPolicy' },
+                });
+
+                const result = await postService.createQuote(
+                    account,
+                    'My take',
+                    quoted.apId,
+                );
+
+                expect(isError(result) && getError(result)).toBe(
+                    'quote-not-allowed',
+                );
+                expect(
+                    await db('posts').where('author_id', account.id).first(),
+                ).toBeUndefined();
+            });
+
+            it('refuses to quote an author who blocked us', async () => {
+                await fixtureManager.createBlock(quotedAuthor, account);
+
+                const result = await postService.createQuote(
+                    account,
+                    'My take',
+                    quoted.apId,
+                );
+
+                expect(isError(result) && getError(result)).toBe(
+                    'cannot-interact',
+                );
+                expect(quoteInteraction.evaluatePolicy).not.toHaveBeenCalled();
+            });
+        });
+
+        describe('approvePendingQuote', () => {
+            it('stores the authorization and announces the update', async () => {
+                const post = await createPendingQuote();
+                mockAuthorizationVerified();
+                const updated = vi.fn();
+                events.on(PostUpdatedEvent.getName(), updated);
+
+                const result = await postService.approvePendingQuote(
+                    {
+                        quotingApId: post.apId,
+                        quotedApId: quoted.apId,
+                        actorApId: quotedAuthor.apId,
+                    },
+                    authorizationId,
+                );
+
+                expect(isError(result)).toBe(false);
+                const saved = await postRepository.getById(post.id);
+                expect(saved?.quote?.authorization).toEqual(authorizationId);
+                expect(updated).toHaveBeenCalledWith(
+                    new PostUpdatedEvent(post.id as number),
+                );
+                expect(
+                    vi.mocked(quoteInteraction.verifyAuthorization).mock
+                        .calls[0][1],
+                ).toMatchObject({
+                    authorization: authorizationId,
+                    interactingObject: post.apId,
+                    interactionTarget: quoted.apId,
+                    attributedTo: quotedAuthor.apId,
+                });
+            });
+
+            it('ignores an Accept from someone other than the quoted author', async () => {
+                const post = await createPendingQuote();
+                const otherAccount =
+                    await fixtureManager.createExternalAccount();
+
+                const result = await postService.approvePendingQuote(
+                    {
+                        quotingApId: post.apId,
+                        quotedApId: quoted.apId,
+                        actorApId: otherAccount.apId,
+                    },
+                    authorizationId,
+                );
+
+                expect(isError(result) && getError(result).type).toBe(
+                    'not-quoted-author',
+                );
+                const saved = await postRepository.getById(post.id);
+                expect(saved?.isQuotePending).toBe(true);
+            });
+
+            it('keeps the quote pending when the authorization fails verification', async () => {
+                const post = await createPendingQuote();
+                vi.mocked(
+                    quoteInteraction.verifyAuthorization,
+                ).mockResolvedValue({
+                    verified: false,
+                    failure: { type: 'originMismatch' },
+                } as unknown as Awaited<
+                    ReturnType<typeof quoteInteraction.verifyAuthorization>
+                >);
+
+                const result = await postService.approvePendingQuote(
+                    {
+                        quotingApId: post.apId,
+                        quotedApId: quoted.apId,
+                        actorApId: quotedAuthor.apId,
+                    },
+                    authorizationId,
+                );
+
+                expect(isError(result) && getError(result)).toEqual({
+                    type: 'authorization-unverified',
+                    failure: 'originMismatch',
+                });
+                const saved = await postRepository.getById(post.id);
+                expect(saved?.isQuotePending).toBe(true);
+            });
+        });
+
+        describe('rejectPendingQuote', () => {
+            it('drops the quote and keeps the fallback link', async () => {
+                const post = await createPendingQuote();
+                const updated = vi.fn();
+                events.on(PostUpdatedEvent.getName(), updated);
+
+                const result = await postService.rejectPendingQuote({
+                    quotingApId: post.apId,
+                    quotedApId: quoted.apId,
+                    actorApId: quotedAuthor.apId,
+                });
+
+                expect(isError(result)).toBe(false);
+                const saved = await postRepository.getById(post.id);
+                expect(saved?.quote).toBeNull();
+                expect(saved?.content).toContain('class="quote-inline"');
+                expect(updated).toHaveBeenCalledWith(
+                    new PostUpdatedEvent(post.id as number),
+                );
+            });
+
+            it('does not drop a quote that was already approved', async () => {
+                const post = await createPendingQuote();
+                mockAuthorizationVerified();
+                const response = {
+                    quotingApId: post.apId,
+                    quotedApId: quoted.apId,
+                    actorApId: quotedAuthor.apId,
+                };
+                await postService.approvePendingQuote(
+                    response,
+                    authorizationId,
+                );
+
+                const result = await postService.rejectPendingQuote(response);
+
+                expect(isError(result) && getError(result).type).toBe(
+                    'quote-not-pending',
+                );
+                const saved = await postRepository.getById(post.id);
+                expect(saved?.quote?.authorization).toEqual(authorizationId);
+            });
         });
     });
 
@@ -1081,7 +1326,10 @@ describe('PostService', () => {
                 });
                 vi.mocked(
                     quoteInteraction.verifyAuthorization,
-                ).mockResolvedValue({ verified: true } as Awaited<
+                ).mockResolvedValue({
+                    verified: true,
+                    authorizationId,
+                } as Awaited<
                     ReturnType<typeof quoteInteraction.verifyAuthorization>
                 >);
 
@@ -1092,10 +1340,14 @@ describe('PostService', () => {
 
                 const quotedPost = await postRepository.getByApId(quotedApId);
                 expect(quotedPost).not.toBeNull();
-                expect(getValue(result).quote).toBe(quotedPost?.id);
+                expect(getValue(result).quote?.id).toBe(quotedPost?.id);
 
                 const savedPost = await postRepository.getByApId(quoteApId);
-                expect(savedPost?.quote).toBe(quotedPost?.id);
+                expect(savedPost?.quote).toEqual({
+                    id: quotedPost?.id,
+                    apId: quotedApId,
+                    authorization: authorizationId,
+                });
 
                 expect(
                     vi.mocked(quoteInteraction.verifyAuthorization).mock
@@ -1165,7 +1417,10 @@ describe('PostService', () => {
                     const approved = await storePendingQuote();
                     vi.mocked(
                         quoteInteraction.verifyAuthorization,
-                    ).mockResolvedValue({ verified: true } as Awaited<
+                    ).mockResolvedValue({
+                        verified: true,
+                        authorizationId,
+                    } as Awaited<
                         ReturnType<typeof quoteInteraction.verifyAuthorization>
                     >);
 
@@ -1175,7 +1430,11 @@ describe('PostService', () => {
                         await postRepository.getByApId(quotedApId);
                     const savedPost = await postRepository.getByApId(quoteApId);
                     expect(quotedPost).not.toBeNull();
-                    expect(savedPost?.quote).toBe(quotedPost?.id);
+                    expect(savedPost?.quote).toEqual({
+                        id: quotedPost?.id,
+                        apId: quotedApId,
+                        authorization: authorizationId,
+                    });
                 });
 
                 it('leaves the post unquoted when the approval fails verification', async () => {
