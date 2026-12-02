@@ -17,3 +17,11 @@ Feature: Quote posts in the feed
     Given "Alice" quotes "Original" in "Quote" without approval
     When "Alice" sends "Quote" to the Inbox
     Then the note "Quote" in our feed has no quote
+
+  Scenario: A quote approved after it was posted gains the quoted post
+    Given "Alice" quotes "Original" in "Quote" without approval
+    And "Alice" sends "Quote" to the Inbox
+    And the note "Quote" in our feed has no quote
+    And "Alice" updates "Quote" after "Original" approves the quote as "Approval"
+    When "Alice" sends "Approval" to the Inbox
+    Then the note "Quote" in our feed quotes "Original"

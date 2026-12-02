@@ -514,6 +514,12 @@ export class KnexPostRepository {
                 }
             }
 
+            if (!isNewPost && !isDeletedPost && post.isQuoteDirty) {
+                await transaction('posts')
+                    .update({ quote: post.quote })
+                    .where({ id: post.id });
+            }
+
             await transaction.commit();
 
             // Clear dirty flags after successful save

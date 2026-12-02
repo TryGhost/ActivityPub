@@ -1072,7 +1072,7 @@ describe('PostService', () => {
                     return null;
                 });
 
-                return { quotedAuthor };
+                return { quotedAuthor, quoting };
             }
 
             it('stores the quoted post when the quote authorization verifies', async () => {
@@ -1141,6 +1141,75 @@ describe('PostService', () => {
                 expect(getValue(result).quote).toBeNull();
                 const savedPost = await postRepository.getByApId(quoteApId);
                 expect(savedPost?.quote).toBeNull();
+            });
+
+            describe('attachApprovedQuote', () => {
+                async function storePendingQuote() {
+                    const { quoting } = await mockQuoteObjects({
+                        withAuthorization: false,
+                    });
+                    const result = await postService.getByApId(quoteApId);
+                    if (isError(result)) {
+                        throw new Error(
+                            `Unexpected error: ${getError(result)}`,
+                        );
+                    }
+                    expect(getValue(result).quote).toBeNull();
+
+                    return quoting.clone({
+                        quoteAuthorization: authorizationId,
+                    });
+                }
+
+                it('attaches the quote once the approval arrives', async () => {
+                    const approved = await storePendingQuote();
+                    vi.mocked(
+                        quoteInteraction.verifyAuthorization,
+                    ).mockResolvedValue({ verified: true } as Awaited<
+                        ReturnType<typeof quoteInteraction.verifyAuthorization>
+                    >);
+
+                    await postService.attachApprovedQuote(approved);
+
+                    const quotedPost =
+                        await postRepository.getByApId(quotedApId);
+                    const savedPost = await postRepository.getByApId(quoteApId);
+                    expect(quotedPost).not.toBeNull();
+                    expect(savedPost?.quote).toBe(quotedPost?.id);
+                });
+
+                it('leaves the post unquoted when the approval fails verification', async () => {
+                    const approved = await storePendingQuote();
+                    vi.mocked(
+                        quoteInteraction.verifyAuthorization,
+                    ).mockResolvedValue({
+                        verified: false,
+                        failure: { type: 'originMismatch' },
+                    } as unknown as Awaited<
+                        ReturnType<typeof quoteInteraction.verifyAuthorization>
+                    >);
+
+                    await postService.attachApprovedQuote(approved);
+
+                    const savedPost = await postRepository.getByApId(quoteApId);
+                    expect(savedPost?.quote).toBeNull();
+                });
+
+                it('ignores an update attributed to someone other than the post author', async () => {
+                    const approved = await storePendingQuote();
+                    const otherAccount =
+                        await fixtureManager.createExternalAccount();
+
+                    await postService.attachApprovedQuote(
+                        approved.clone({ attribution: otherAccount.apId }),
+                    );
+
+                    const savedPost = await postRepository.getByApId(quoteApId);
+                    expect(savedPost?.quote).toBeNull();
+                    expect(
+                        quoteInteraction.verifyAuthorization,
+                    ).not.toHaveBeenCalled();
+                });
             });
         });
     });

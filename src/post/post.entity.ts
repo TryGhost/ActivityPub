@@ -189,6 +189,7 @@ export class Post extends BaseEntity {
     private _likeCountDirty = false;
     private _repostCountDirty = false;
     private _updateDirty = false;
+    private _quoteDirty = false;
     private _content: string | null;
     private _title: PostTitle | null;
     private _excerpt: PostSummary | null;
@@ -225,7 +226,7 @@ export class Post extends BaseEntity {
         public readonly updatedAt: Date | null = null,
         sensitive = false,
         contentWarning: PostContentWarning | null = null,
-        public readonly quote: number | null = null,
+        private _quote: number | null = null,
     ) {
         super(id);
         if (uuid === null) {
@@ -471,10 +472,37 @@ export class Post extends BaseEntity {
         return this._updateDirty;
     }
 
+    get quote(): number | null {
+        return this._quote;
+    }
+
+    get isQuoteDirty() {
+        return this._quoteDirty;
+    }
+
+    /**
+     * Attach an approved quote to a post we already stored. Mastodon sends
+     * the `Create` before the quoted author approves, and the authorization
+     * only arrives in a later `Update`.
+     */
+    setQuote(quoted: Post) {
+        if (quoted.id === null) {
+            throw new Error('Cannot quote a post with no id');
+        }
+
+        if (this._quote === quoted.id) {
+            return;
+        }
+
+        this._quote = quoted.id;
+        this._quoteDirty = true;
+    }
+
     clearDirtyFlags() {
         this._likeCountDirty = false;
         this._repostCountDirty = false;
         this._updateDirty = false;
+        this._quoteDirty = false;
     }
 
     static async createArticleFromGhostPost(

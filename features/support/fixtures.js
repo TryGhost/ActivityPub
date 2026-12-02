@@ -223,6 +223,20 @@ export async function createActivity(type, object, actor, extras = {}) {
         };
     }
 
+    if (type === 'Update') {
+        activity = {
+            '@context': [
+                'https://www.w3.org/ns/activitystreams',
+                'https://w3id.org/security/data-integrity/v1',
+            ],
+            type: 'Update',
+            id: `${process.env.URL_EXTERNAL_ACTIVITY_PUB}/update/${uuidv4()}`,
+            to: 'as:Public',
+            object: object,
+            actor: actor,
+        };
+    }
+
     if (type === 'Move') {
         activity = {
             '@context': [

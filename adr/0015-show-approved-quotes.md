@@ -30,6 +30,12 @@ their server published an authorization for this exact quote.
   foreign key to the large `posts` table without copying it, so the migration
   is an instant `ADD COLUMN`. Reads join on the quoted post's id, so a quote of
   a post that no longer exists reads as no quote.
+- Mastodon sends the `Create` while a quote is still pending and an `Update`
+  carrying the `quoteAuthorization` once the quoted author approves. When the
+  author of a stored post sends an `Update` for it, `UpdateHandler` passes it to
+  `PostService.attachApprovedQuote`, which runs the same verification and sets
+  `posts.quote` if the post has no quote yet. The rest of the update (content,
+  attachments) is still ignored.
 - Read endpoints (feed, profile posts, likes, thread, single post) select
   `posts.quote` and load the quoted posts for a page in one query through
   `QuotedPostView`. The API returns them as `quote` on `PostDTO`. Deleted posts
@@ -39,9 +45,8 @@ their server published an authorization for this exact quote.
 
 - Clients render a quote card when `quote` is set and can hide the
   `quote-inline` paragraph in that case.
-- We verify once, at ingest. We do not handle `Update`s of remote notes, so a
-  quote approved after we stored the post stays a plain post, and a revoked
-  authorization keeps the quote.
+- We verify once per post. After a quote is attached, later `Update`s do not
+  touch it, so a revoked authorization keeps the quote.
 - Posts fetched live from a remote outbox for a profile page are not stored,
   so they always have `quote: null`.
 - No notification is sent when someone quotes a Ghost post.

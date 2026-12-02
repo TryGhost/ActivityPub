@@ -186,6 +186,45 @@ export class PostService {
         return quoted;
     }
 
+    /**
+     * Attach a quote that its author approved after we stored the quoting
+     * post. Mastodon sends the `Create` while the quote is still pending and
+     * an `Update` with the `quoteAuthorization` once it is approved.
+     *
+     * Only the quote is taken from the update; other edits are ignored.
+     */
+    async attachApprovedQuote(object: Note | Article): Promise<void> {
+        if (!object.id || !object.quoteId) {
+            return;
+        }
+
+        const post = await this.postRepository.getByApId(object.id);
+        if (!post || post.quote !== null || Post.isDeleted(post)) {
+            return;
+        }
+
+        if (object.attributionId?.href !== post.author.apId.href) {
+            return;
+        }
+
+        const context = this.fedifyContextFactory.getFedifyContext();
+        const documentLoader = await context.getDocumentLoader({
+            identifier: 'index',
+        });
+
+        const quoted = await this.getApprovedQuote(
+            object,
+            context,
+            documentLoader,
+        );
+        if (!quoted) {
+            return;
+        }
+
+        post.setQuote(quoted);
+        await this.postRepository.save(post);
+    }
+
     private async getMentionedAccounts(
         object: Note | Article,
     ): Promise<Mention[]> {

@@ -157,6 +157,34 @@ Given('{string} has a note {string}', async function (actorName, noteName) {
     });
 });
 
+// The quoted author's server publishes the authorization
+async function publishQuoteAuthorization(quote, target) {
+    const authorizationId = `${process.env.URL_EXTERNAL_ACTIVITY_PUB}/quote-authorization/${uuidv4()}`;
+
+    await getExternalWiremock().register(
+        {
+            method: 'GET',
+            endpoint: new URL(authorizationId).pathname,
+        },
+        {
+            status: 200,
+            body: {
+                '@context': QUOTE_CONTEXT,
+                type: 'QuoteAuthorization',
+                id: authorizationId,
+                attributedTo: target.attributedTo,
+                interactingObject: quote.id,
+                interactionTarget: target.id,
+            },
+            headers: {
+                'Content-Type': 'application/activity+json',
+            },
+        },
+    );
+
+    return authorizationId;
+}
+
 async function createQuote(actorName, targetName, quoteName, approved) {
     const actor = this.actors[actorName];
     if (!actor) {
@@ -169,45 +197,42 @@ async function createQuote(actorName, targetName, quoteName, approved) {
         throw new Error(`Object ${targetName} not found`);
     }
 
-    const authorizationId = approved
-        ? `${process.env.URL_EXTERNAL_ACTIVITY_PUB}/quote-authorization/${uuidv4()}`
-        : null;
-
-    const quote = await createObject('Note', actor, {
+    let quote = await createObject('Note', actor, {
         content: '<p>Look at this</p>',
         extraProps: {
             '@context': QUOTE_CONTEXT,
             quote: target.id,
-            ...(authorizationId && { quoteAuthorization: authorizationId }),
         },
     });
 
-    if (authorizationId) {
-        // The quoted author's server publishes the authorization
-        await getExternalWiremock().register(
-            {
-                method: 'GET',
-                endpoint: new URL(authorizationId).pathname,
-            },
-            {
-                status: 200,
-                body: {
-                    '@context': QUOTE_CONTEXT,
-                    type: 'QuoteAuthorization',
-                    id: authorizationId,
-                    attributedTo: target.attributedTo,
-                    interactingObject: quote.id,
-                    interactionTarget: target.id,
-                },
-                headers: {
-                    'Content-Type': 'application/activity+json',
-                },
-            },
+    if (approved) {
+        const quoteAuthorization = await publishQuoteAuthorization(
+            quote,
+            target,
         );
+        quote = await republishObject({ ...quote, quoteAuthorization });
     }
 
     this.objects[quoteName] = quote;
     this.activities[quoteName] = await createActivity('Create', quote, actor);
+}
+
+async function republishObject(object) {
+    await getExternalWiremock().register(
+        {
+            method: 'GET',
+            endpoint: new URL(object.id).pathname,
+        },
+        {
+            status: 200,
+            body: object,
+            headers: {
+                'Content-Type': 'application/activity+json',
+            },
+        },
+    );
+
+    return object;
 }
 
 Given(
@@ -224,13 +249,55 @@ Given(
     },
 );
 
+// Mastodon sends the Create while the quote is pending and an Update with
+// the quoteAuthorization once the quoted author approves it
+Given(
+    '{string} updates {string} after {string} approves the quote as {string}',
+    async function (actorName, quoteName, targetName, activityName) {
+        const actor = this.actors[actorName];
+        const quote = this.objects[quoteName];
+        const target = this.objects[targetName];
+        if (!actor || !quote || !target) {
+            throw new Error(
+                `${actorName}, ${quoteName} or ${targetName} not found - did you forget a step?`,
+            );
+        }
+
+        const quoteAuthorization = await publishQuoteAuthorization(
+            quote,
+            target,
+        );
+        const approved = await republishObject({
+            ...quote,
+            quoteAuthorization,
+        });
+
+        this.objects[quoteName] = approved;
+        this.activities[activityName] = await createActivity(
+            'Update',
+            approved,
+            actor,
+        );
+    },
+);
+
+async function waitForQuoteInFeed(noteId, retries = 5, delay = 0) {
+    const found = await waitForAPObjectInFeed(noteId);
+    if (found.quote || retries === 0) {
+        return found;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    return waitForQuoteInFeed(noteId, retries - 1, delay + 500);
+}
+
 Then(
     'the note {string} in our feed quotes {string}',
     async function (noteName, targetName) {
         const note = this.objects[noteName];
         const target = this.objects[targetName];
 
-        const found = await waitForAPObjectInFeed(note.id);
+        const found = await waitForQuoteInFeed(note.id);
 
         assert.equal(found.quote?.id, target.id);
         assert.equal(found.quote.content, target.content);
