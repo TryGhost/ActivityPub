@@ -145,6 +145,21 @@ describe('DeleteHandler', () => {
         }
     });
 
+    it('does not authorize a delete using an actor other than the authenticated sender', async () => {
+        const deleteActivity = new Delete({
+            id: new URL('https://sender.invalid/activity'),
+            actor: new URL('https://sender.invalid/actor'),
+            object: noteApId,
+        });
+        vi.spyOn(deleteActivity, 'getActor').mockResolvedValue(actor);
+
+        await handler.handle(mockContext, deleteActivity);
+
+        expect(mockAccountService.getByApId).not.toHaveBeenCalled();
+        expect(mockPostService.deleteByApId).not.toHaveBeenCalled();
+        expect(mockGlobalDb.delete).not.toHaveBeenCalled();
+    });
+
     it('should process Delete activities whose object is a post URI', async () => {
         // Our own outgoing Delete activities reference the post by URI only
         const deleteActivity = new Delete({

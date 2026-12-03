@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { AccountService } from '@/account/account.service';
 import type { FedifyContext } from '@/app';
 import { getValue, isError } from '@/core/result';
+import { getInboxActor } from '@/helpers/activitypub/activity';
 import type { ModerationService } from '@/moderation/moderation.service';
 
 export class FollowHandler {
@@ -32,7 +33,7 @@ export class FollowHandler {
             return;
         }
 
-        const sender = await follow.getActor(ctx);
+        const sender = await getInboxActor(ctx, follow);
         if (sender === null || sender.id === null) {
             ctx.data.logger.debug('Follow sender missing, exit early');
             return;
@@ -46,7 +47,7 @@ export class FollowHandler {
         const [accountToFollowResult, followerAccountResult] =
             await Promise.all([
                 this.accountService.ensureByApId(follow.objectId),
-                this.accountService.ensureByApId(sender.id),
+                this.accountService.ensureByApId(sender.id, { exact: true }),
             ]);
 
         if (isError(accountToFollowResult)) {

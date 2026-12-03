@@ -499,6 +499,58 @@ describe('MoveHandler', () => {
         expect(accountService.unfollowAccount).not.toHaveBeenCalled();
     });
 
+    describe('when the target id resolves to a different account', () => {
+        let otherAccount: Account;
+
+        beforeEach(async () => {
+            otherAccount = await createTestInternalAccount(4, {
+                host: new URL('https://victim.example'),
+                username: 'index',
+                name: 'Victim',
+                bio: null,
+                url: null,
+                avatarUrl: null,
+                bannerImageUrl: null,
+                customFields: null,
+            });
+            // Simulates ensureByApId fetching the target and finding another
+            // actor's document: only a non-exact lookup follows it
+            accountService.ensureByApId.mockImplementation(
+                async (_apId: URL, options?: { exact?: boolean }) =>
+                    options?.exact ? error('invalid-data') : ok(otherAccount),
+            );
+        });
+
+        it('does not migrate followers on an inbound Move', async () => {
+            await handler.handle(ctx, createMove());
+
+            expect(accountService.ensureByApId).toHaveBeenCalledWith(
+                targetAccount.apId,
+                { exact: true },
+            );
+            expect(accountService.migrateFollow).not.toHaveBeenCalled();
+            expect(accountService.unfollowAccount).not.toHaveBeenCalled();
+            expect(ctx.sendActivity).not.toHaveBeenCalled();
+        });
+
+        it('does not migrate followers on an outbound Move', async () => {
+            await expect(
+                handler.migrateInternalFollowers(
+                    ctx,
+                    sourceAccount,
+                    targetActor,
+                ),
+            ).rejects.toThrow('Move target account not found');
+
+            expect(accountService.ensureByApId).toHaveBeenCalledWith(
+                targetAccount.apId,
+                { exact: true },
+            );
+            expect(accountService.migrateFollow).not.toHaveBeenCalled();
+            expect(accountService.unfollowAccount).not.toHaveBeenCalled();
+        });
+    });
+
     it('migrateInternalFollowers throws when ensureByApId fails', async () => {
         accountService.ensureByApId.mockResolvedValue(error('network-failure'));
 

@@ -14,3 +14,20 @@ export function mockGetObjectUri() {
                 ),
         );
 }
+
+/**
+ * Document loader that answers every request with the given actor, as a
+ * remote server that redirects its actor URL to another actor would
+ */
+export function redirectingDocumentLoader(actor: { id: string; type: string }) {
+    return async (_url: string) => ({
+        contextUrl: null,
+        documentUrl: actor.id,
+        document: {
+            '@context': 'https://www.w3.org/ns/activitystreams',
+            preferredUsername: 'redirected',
+            inbox: `${actor.id}/inbox`,
+            ...actor,
+        },
+    });
+}

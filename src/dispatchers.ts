@@ -31,9 +31,9 @@ import { exhaustiveCheck, getError, getValue, isError } from '@/core/result';
 import {
     buildAnnounceActivityForPost,
     buildCreateActivityAndObjectFromPost,
+    getInboxActor,
 } from '@/helpers/activitypub/activity';
 import { isFollowedByDefaultSiteAccount } from '@/helpers/activitypub/actor';
-import { isEqual } from '@/helpers/uri';
 import type { HostDataContextLoader } from '@/http/host-data-context-loader';
 import { lookupActor, lookupObject } from '@/lookup-helpers';
 import type { ModerationService } from '@/moderation/moderation.service';
@@ -250,14 +250,14 @@ export function createAcceptHandler(
         }
         const follow = await Follow.fromJsonLd(storedFollow);
 
-        const sender = await accept.getActor(ctx);
+        const sender = await getInboxActor(ctx, accept);
         ctx.data.logger.debug('Accept sender retrieved');
         if (sender === null || sender.id === null) {
             ctx.data.logger.debug('Sender missing, exit early');
             return;
         }
 
-        if (!follow.objectId || !isEqual(follow.objectId, sender.id)) {
+        if (follow.objectId?.href !== sender.id.href) {
             ctx.data.logger.debug(
                 'Accept sender is not the object of the Follow, exit early',
             );
@@ -279,6 +279,7 @@ export function createAcceptHandler(
 
         const ensureAccountToFollowResult = await accountService.ensureByApId(
             sender.id,
+            { exact: true },
         );
         if (isError(ensureAccountToFollowResult)) {
             ctx.data.logger.debug('Account to follow not found, exit early');
@@ -323,7 +324,7 @@ async function handleAnnouncedCreate(
 
     // Validate announced create activity is from a Group as we only support
     // announcements from Groups - See https://codeberg.org/fediverse/fep/src/branch/main/fep/1b12/fep-1b12.md
-    const announcer = await announce.getActor(ctx);
+    const announcer = await getInboxActor(ctx, announce);
 
     if (!(announcer instanceof Group)) {
         ctx.data.logger.debug('Create is not from a Group, exit early');
@@ -513,7 +514,9 @@ async function handleAnnouncedCreate(
             return;
         }
 
-        const accountResult = await accountService.ensureByApId(announcer.id);
+        const accountResult = await accountService.ensureByApId(announcer.id, {
+            exact: true,
+        });
 
         if (isError(accountResult)) {
             ctx.data.logger.debug('Announcer account not found, exit early');
@@ -551,7 +554,7 @@ export const createUndoHandler = (
                 return;
             }
 
-            if (!undo.actorId || !isEqual(undo.actorId, follow.actorId)) {
+            if (undo.actorId?.href !== follow.actorId.href) {
                 ctx.data.logger.debug(
                     'Undo actor does not match Follow actor, exit early',
                 );
@@ -578,7 +581,7 @@ export const createUndoHandler = (
             if (
                 !undo.actorId ||
                 !object.actorId ||
-                !isEqual(undo.actorId, object.actorId)
+                undo.actorId.href !== object.actorId.href
             ) {
                 ctx.data.logger.debug(
                     'Undo actor does not match Announce actor, exit early',
@@ -586,7 +589,7 @@ export const createUndoHandler = (
                 return;
             }
 
-            const sender = await object.getActor(ctx);
+            const sender = await getInboxActor(ctx, object);
             if (sender === null || sender.id === null) {
                 ctx.data.logger.debug(
                     'Undo announce activity sender missing, exit early',
@@ -690,7 +693,7 @@ export function createAnnounceHandler(
         }
 
         // Validate sender
-        const sender = await announce.getActor(ctx);
+        const sender = await getInboxActor(ctx, announce);
 
         if (sender === null || sender.id === null) {
             ctx.data.logger.debug('Announce sender missing, exit early');
@@ -845,10 +848,13 @@ export function createLikeHandler(
             return;
         }
 
-        const [account, sender] = await Promise.all([
-            accountService.getByApId(like.actorId),
-            like.getActor(ctx),
-        ]);
+        const sender = await getInboxActor(ctx, like);
+        if (sender === null || sender.id === null) {
+            ctx.data.logger.debug('Like sender missing, exit early');
+            return;
+        }
+
+        const account = await accountService.getByApId(sender.id);
 
         if (account !== null) {
             const postResult = await postService.getByApId(like.objectId);
@@ -889,13 +895,6 @@ export function createLikeHandler(
                 post.addLike(account);
                 await postRepository.save(post);
             }
-        }
-
-        // Validate sender
-
-        if (sender === null || sender.id === null) {
-            ctx.data.logger.debug('Like sender missing, exit early');
-            return;
         }
 
         // Lookup liked object - If not found in globalDb, perform network lookup
