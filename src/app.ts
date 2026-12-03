@@ -15,6 +15,7 @@ import type {
 import { federation } from '@fedify/hono';
 import {
     Accept,
+    type Activity,
     Announce,
     Article,
     Create,
@@ -101,6 +102,7 @@ import type { createIncomingPubSubMessageHandler } from '@/events/pubsub-http';
 import type { FeedUpdateService } from '@/feed/feed-update.service';
 import type { FlagService } from '@/flag/flag.service';
 import type { GhostPostService } from '@/ghost/ghost-post.service';
+import { ignoreOwnActivities } from '@/helpers/activitypub/activity';
 import { getTraceContext } from '@/helpers/context-header';
 import { isLocalEnvironment } from '@/helpers/environment';
 import { AccountController } from '@/http/api/account.controller';
@@ -358,6 +360,12 @@ globalFedify
         ),
     );
 
+function inboxActivityListener<A extends Activity, R>(
+    fn: (ctx: FedifyContext, activity: A) => Promise<R>,
+) {
+    return ensureCorrectContext(ignoreOwnActivities(fn));
+}
+
 const inboxListener = globalFedify
     .setInboxListeners(
         '/.ghost/activitypub/inbox/{identifier}',
@@ -368,7 +376,7 @@ const inboxListener = globalFedify
 inboxListener
     .on(
         Follow,
-        ensureCorrectContext(
+        inboxActivityListener(
             spanWrapper((ctx: FedifyContext, activity: Follow) => {
                 const followHandler =
                     container.resolve<FollowHandler>('followHandler');
@@ -379,7 +387,7 @@ inboxListener
     .onError(inboxErrorHandler)
     .on(
         Accept,
-        ensureCorrectContext(
+        inboxActivityListener(
             spanWrapper((ctx: FedifyContext, activity: Accept) => {
                 const acceptHandler =
                     container.resolve<ReturnType<typeof createAcceptHandler>>(
@@ -392,7 +400,7 @@ inboxListener
     .onError(inboxErrorHandler)
     .on(
         Create,
-        ensureCorrectContext(
+        inboxActivityListener(
             spanWrapper((ctx: FedifyContext, activity: Create) => {
                 const createHandler =
                     container.resolve<CreateHandler>('createHandler');
@@ -403,7 +411,7 @@ inboxListener
     .onError(inboxErrorHandler)
     .on(
         Delete,
-        ensureCorrectContext(
+        inboxActivityListener(
             spanWrapper((ctx: FedifyContext, activity: Delete) => {
                 const deleteHandler =
                     container.resolve<DeleteHandler>('deleteHandler');
@@ -414,7 +422,7 @@ inboxListener
     .onError(inboxErrorHandler)
     .on(
         Announce,
-        ensureCorrectContext(
+        inboxActivityListener(
             spanWrapper((ctx: FedifyContext, activity: Announce) => {
                 const announceHandler =
                     container.resolve<ReturnType<typeof createAnnounceHandler>>(
@@ -427,7 +435,7 @@ inboxListener
     .onError(inboxErrorHandler)
     .on(
         Like,
-        ensureCorrectContext(
+        inboxActivityListener(
             spanWrapper((ctx: FedifyContext, activity: Like) => {
                 const likeHandler =
                     container.resolve<ReturnType<typeof createLikeHandler>>(
@@ -440,7 +448,7 @@ inboxListener
     .onError(inboxErrorHandler)
     .on(
         Undo,
-        ensureCorrectContext(
+        inboxActivityListener(
             spanWrapper((ctx: FedifyContext, activity: Undo) => {
                 const undoHandler =
                     container.resolve<ReturnType<typeof createUndoHandler>>(
@@ -453,7 +461,7 @@ inboxListener
     .onError(inboxErrorHandler)
     .on(
         Move,
-        ensureCorrectContext(
+        inboxActivityListener(
             spanWrapper((ctx: FedifyContext, activity: Move) => {
                 const moveHandler =
                     container.resolve<MoveHandler>('moveHandler');
@@ -464,7 +472,7 @@ inboxListener
     .onError(inboxErrorHandler)
     .on(
         Update,
-        ensureCorrectContext(
+        inboxActivityListener(
             spanWrapper((ctx: FedifyContext, activity: Update) => {
                 const updateHandler =
                     container.resolve<UpdateHandler>('updateHandler');
