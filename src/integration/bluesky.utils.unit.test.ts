@@ -21,14 +21,25 @@ describe('getDomainHandleCandidates', () => {
         ).toEqual(['blog.example.com']);
     });
 
-    it('prefers the root domain for a site on www', () => {
+    it('only uses the root domain for a site on www', () => {
         expect(
             getDomainHandleCandidates(
                 account(
                     'https://www.example.com/.ghost/activitypub/users/index',
                 ),
             ),
-        ).toEqual(['example.com', 'www.example.com']);
+        ).toEqual(['example.com']);
+    });
+
+    it('only uses the root domain for a site on www with a webfinger domain on www', () => {
+        expect(
+            getDomainHandleCandidates(
+                account(
+                    'https://www.example.com/.ghost/activitypub/users/index',
+                    'www.example.com',
+                ),
+            ),
+        ).toEqual(['example.com']);
     });
 
     it('prefers a custom webfinger domain', () => {
