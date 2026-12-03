@@ -5,6 +5,7 @@ import type { AccountService } from '@/account/account.service';
 import type { FedifyContext } from '@/app';
 import { exhaustiveCheck, getError, isError } from '@/core/result';
 import { getRelatedActivities } from '@/db';
+import { getInboxActor } from '@/helpers/activitypub/activity';
 import type { PostService } from '@/post/post.service';
 
 /**
@@ -49,7 +50,7 @@ export class DeleteHandler {
 
         let sender: Actor | null = null;
         try {
-            sender = await deleteActivity.getActor(ctx);
+            sender = await getInboxActor(ctx, deleteActivity);
         } catch (error) {
             ctx.data.logger.debug(
                 'Error fetching sender from delete activity',

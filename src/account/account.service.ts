@@ -130,7 +130,7 @@ export class AccountService {
 
         // If we do find an Object, and it's not an Actor - we return null because
         // it's invalid, we don't expect this to be a temporary error
-        if (!isActor(potentialActor)) {
+        if (!isActor(potentialActor) || potentialActor.id?.href !== id.href) {
             return null;
         }
 
@@ -147,6 +147,7 @@ export class AccountService {
 
     async ensureByApId(
         id: URL,
+        { exact = false }: { exact?: boolean } = {},
     ): Promise<Result<Account, RemoteAccountFetchError>> {
         const account = await this.accountRepository.getByApId(id);
         if (account) {
@@ -179,12 +180,14 @@ export class AccountService {
             return error('network-failure');
         }
 
-        // We need to check if the actor's id differs from the input id because:
-        // The input id might be the URL of an account (e.g., in the case of mentions).
-        // In this case, the lookup finds an actor, but the actual ActivityPub ID
-        // for the account might be different from the input id. Searching by the correct apId before creating a new account.
-        if (actor.id && actor.id.href !== id.href) {
-            return this.ensureByApId(actor.id);
+        if (!actor.id) {
+            return error('invalid-data');
+        }
+
+        if (actor.id.href !== id.href) {
+            // Discovery can resolve a profile URL to its canonical actor ID.
+            // Authorization callers already have an ID and cannot switch actors.
+            return exact ? error('invalid-data') : this.ensureByApId(actor.id);
         }
 
         let data: ExternalAccountData;

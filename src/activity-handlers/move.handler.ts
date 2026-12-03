@@ -89,6 +89,7 @@ export class MoveHandler {
 
         const targetAccountResult = await this.accountService.ensureByApId(
             targetActor.id!,
+            { exact: true },
         );
 
         if (isError(targetAccountResult)) {
@@ -149,6 +150,7 @@ export class MoveHandler {
 
         const targetAccountResult = await this.accountService.ensureByApId(
             targetActor.id,
+            { exact: true },
         );
 
         if (isError(targetAccountResult)) {

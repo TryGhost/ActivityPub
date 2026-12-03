@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
+    type Activity,
+    type Actor,
     Announce,
     Article,
     Create,
@@ -15,6 +17,25 @@ import type { Account } from '@/account/account.entity';
 import { getAccountHandleHost } from '@/account/utils';
 import type { FedifyContext } from '@/app';
 import { type Post, PostType } from '@/post/post.entity';
+
+// Fedify authenticates the activity's actor ID, not the identity returned by
+// dereferencing that ID later in an inbox handler.
+export async function getInboxActor(
+    ctx: FedifyContext,
+    activity: Activity,
+): Promise<Actor | null> {
+    const actorId = activity.actorId;
+    if (!actorId) {
+        return null;
+    }
+
+    const actor = await activity.getActor(ctx);
+    if (actor?.id?.href !== actorId.href) {
+        return null;
+    }
+
+    return actor;
+}
 
 async function getFedifyObjectForPost(
     post: Post,

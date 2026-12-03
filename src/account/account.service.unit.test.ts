@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isActor } from '@fedify/vocab';
+import { isActor, lookupObject, Person } from '@fedify/vocab';
 import type { Knex } from 'knex';
 
 import type { AccountEntity } from '@/account/account.entity';
@@ -17,6 +17,7 @@ vi.mock('@fedify/vocab', async () => {
     return {
         ...original,
         isActor: vi.fn(),
+        lookupObject: vi.fn(),
     };
 });
 
@@ -51,7 +52,7 @@ describe('AccountService', () => {
             hasWebfingerHandleConflict: vi.fn().mockResolvedValue(false),
             updateWebfingerHost: vi.fn(),
         } as unknown as KnexAccountRepository;
-        fedifyContext = {};
+        fedifyContext = { getDocumentLoader: vi.fn() };
         fedifyContextFactory = {
             getFedifyContext: vi.fn().mockReturnValue(fedifyContext),
         } as unknown as FedifyContextFactory;
@@ -1001,6 +1002,37 @@ describe('AccountService', () => {
     });
 
     describe('ensureByApId', () => {
+        it('keeps canonical ID resolution available only for non-exact lookups', async () => {
+            const requestedId = new URL('https://remote.invalid/profile');
+            const canonicalId = new URL('https://remote.invalid/actor');
+            const account = { apId: canonicalId } as AccountEntity;
+
+            vi.mocked(isActor)
+                .mockReturnValueOnce(true)
+                .mockReturnValueOnce(true);
+            vi.mocked(lookupObject).mockResolvedValue(
+                new Person({ id: canonicalId }),
+            );
+            vi.mocked(knexAccountRepository.getByApId).mockImplementation(
+                async (id) => (id.href === canonicalId.href ? account : null),
+            );
+
+            const exactResult = await accountService.ensureByApId(requestedId, {
+                exact: true,
+            });
+
+            expect(exactResult).toEqual(error('invalid-data'));
+            expect(knexAccountRepository.getByApId).toHaveBeenCalledTimes(1);
+            expect(knexAccountRepository.getByApId).toHaveBeenCalledWith(
+                requestedId,
+            );
+            expect(knexAccountRepository.save).not.toHaveBeenCalled();
+
+            expect(await accountService.ensureByApId(requestedId)).toEqual(
+                ok(account),
+            );
+        });
+
         it('does not hit the network for an account already in the database', async () => {
             const account = {
                 isInternal: false,
