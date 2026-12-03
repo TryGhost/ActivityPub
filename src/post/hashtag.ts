@@ -79,7 +79,7 @@ export function normalizeHashtags(names: string[]): string[] {
 /**
  * Domain of tags.pub, the global hashtag server of the Social Web Foundation
  */
-const TAGS_PUB_DOMAIN = 'tags.pub';
+export const TAGS_PUB_DOMAIN = 'tags.pub';
 
 /**
  * Get the URL of the tags.pub page for a hashtag, which shows the public
