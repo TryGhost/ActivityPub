@@ -12,6 +12,7 @@ export enum NotificationType {
     Repost = 3,
     Follow = 4,
     Mention = 5,
+    Quote = 6,
 }
 
 interface GetNotificationsDataOptions {
@@ -498,6 +499,48 @@ export class NotificationService {
             account_id: post.author.id,
             post_id: post.id,
             event_type: NotificationType.Mention,
+        });
+    }
+
+    async createQuoteNotification(post: Post) {
+        if (post.quote === null) {
+            return;
+        }
+
+        const quotedPost = await this.db('posts')
+            .where('id', post.quote.id)
+            .select('author_id')
+            .first();
+
+        if (!quotedPost || quotedPost.author_id === post.author.id) {
+            return;
+        }
+
+        const user = await this.db('users')
+            .where('account_id', quotedPost.author_id)
+            .select('id')
+            .first();
+
+        if (!user) {
+            // The quoted author is external, so there is no one to notify
+            return;
+        }
+
+        const notificationAllowed =
+            await this.moderationService.canInteractWithAccount(
+                post.author.id,
+                quotedPost.author_id,
+            );
+
+        if (!notificationAllowed) {
+            return;
+        }
+
+        await this.db('notifications').insert({
+            user_id: user.id,
+            account_id: post.author.id,
+            post_id: post.id,
+            event_type: NotificationType.Quote,
         });
     }
 

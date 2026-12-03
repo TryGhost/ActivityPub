@@ -1060,6 +1060,74 @@ describe('NotificationService', () => {
         });
     });
 
+    describe('createQuoteNotification', () => {
+        it('notifies the author of the quoted post', async () => {
+            const [aliceAccount, , aliceUserId] =
+                await fixtureManager.createInternalAccount();
+            const bobAccount = await fixtureManager.createExternalAccount();
+
+            const alicePost = await fixtureManager.createPost(aliceAccount);
+            const bobQuote = await fixtureManager.createPost(bobAccount, {
+                quote: alicePost,
+            });
+
+            await notificationService.createQuoteNotification(bobQuote);
+
+            const notifications = await client('notifications').select('*');
+
+            expect(notifications).toHaveLength(1);
+            expect(notifications[0].user_id).toBe(aliceUserId);
+            expect(notifications[0].account_id).toBe(bobAccount.id);
+            expect(notifications[0].post_id).toBe(bobQuote.id);
+            expect(notifications[0].event_type).toBe(NotificationType.Quote);
+        });
+
+        it('does not notify authors who quote themselves', async () => {
+            const [aliceAccount, ,] =
+                await fixtureManager.createInternalAccount();
+
+            const alicePost = await fixtureManager.createPost(aliceAccount);
+            const aliceQuote = await fixtureManager.createPost(aliceAccount, {
+                quote: alicePost,
+            });
+
+            await notificationService.createQuoteNotification(aliceQuote);
+
+            expect(await client('notifications').select('*')).toHaveLength(0);
+        });
+
+        it('does not notify when the quoting author is blocked', async () => {
+            const [aliceAccount, ,] =
+                await fixtureManager.createInternalAccount();
+            const bobAccount = await fixtureManager.createExternalAccount();
+            await fixtureManager.createBlock(aliceAccount, bobAccount);
+
+            const alicePost = await fixtureManager.createPost(aliceAccount);
+            const bobQuote = await fixtureManager.createPost(bobAccount, {
+                quote: alicePost,
+            });
+
+            await notificationService.createQuoteNotification(bobQuote);
+
+            expect(await client('notifications').select('*')).toHaveLength(0);
+        });
+
+        it('does not notify when the quoted author is external', async () => {
+            const [aliceAccount, ,] =
+                await fixtureManager.createInternalAccount();
+            const bobAccount = await fixtureManager.createExternalAccount();
+
+            const bobPost = await fixtureManager.createPost(bobAccount);
+            const aliceQuote = await fixtureManager.createPost(aliceAccount, {
+                quote: bobPost,
+            });
+
+            await notificationService.createQuoteNotification(aliceQuote);
+
+            expect(await client('notifications').select('*')).toHaveLength(0);
+        });
+    });
+
     describe('removePostNotifications', () => {
         it('should remove all notifications for a given post', async () => {
             const [[aliceAccount, ,], [bobAccount, ,]] = await Promise.all([

@@ -40,6 +40,10 @@ their server published an authorization for this exact quote.
   `posts.quote` and load the quoted posts for a page in one query through
   `QuotedPostView`. The API returns them as `quote` on `PostDTO`. Deleted posts
   and posts by accounts or domains the viewer blocked come back as `null`.
+- Saving a post with a newly verified quote emits `PostQuotedEvent`, both on
+  first store and when an `Update` attaches the approval later.
+  `NotificationEventService` turns it into a `quote` notification for the
+  quoted author when that author is one of our users.
 
 ## Consequences
 
@@ -49,7 +53,6 @@ their server published an authorization for this exact quote.
   touch it, so a revoked authorization keeps the quote.
 - Posts fetched live from a remote outbox for a profile page are not stored,
   so they always have `quote: null`.
-- No notification is sent when someone quotes a Ghost post.
 
 ## References
 

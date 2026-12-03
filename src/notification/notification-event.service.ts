@@ -13,6 +13,7 @@ import type { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostCreatedEvent } from '@/post/post-created.event';
 import { PostDeletedEvent } from '@/post/post-deleted.event';
 import { PostLikedEvent } from '@/post/post-liked.event';
+import { PostQuotedEvent } from '@/post/post-quoted.event';
 import { PostRepostedEvent } from '@/post/post-reposted.event';
 
 export class NotificationEventService {
@@ -38,6 +39,10 @@ export class NotificationEventService {
         this.events.on(
             PostCreatedEvent.getName(),
             this.handlePostCreatedEvent.bind(this),
+        );
+        this.events.on(
+            PostQuotedEvent.getName(),
+            this.handlePostQuotedEvent.bind(this),
         );
         this.events.on(
             PostDeletedEvent.getName(),
@@ -107,6 +112,16 @@ export class NotificationEventService {
                 { concurrency: 10 },
             );
         }
+    }
+
+    private async handlePostQuotedEvent(event: PostQuotedEvent) {
+        const post = await this.postRepository.getById(event.getPostId());
+
+        if (!post) {
+            return;
+        }
+
+        await this.notificationService.createQuoteNotification(post);
     }
 
     private async handlePostDeletedEvent(event: PostDeletedEvent) {

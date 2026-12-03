@@ -158,6 +158,7 @@ import { PostDerepostedEvent } from '@/post/post-dereposted.event';
 import type { PostInteractionCountsService } from '@/post/post-interaction-counts.service';
 import { PostInteractionCountsUpdateRequestedEvent } from '@/post/post-interaction-counts-update-requested.event';
 import { PostLikedEvent } from '@/post/post-liked.event';
+import { PostQuotedEvent } from '@/post/post-quoted.event';
 import { PostRepostedEvent } from '@/post/post-reposted.event';
 import { PostUpdatedEvent } from '@/post/post-updated.event';
 import type { Site } from '@/site/site.service';
@@ -301,6 +302,7 @@ for (const event of [
     PostDerepostedEvent,
     PostInteractionCountsUpdateRequestedEvent,
     PostLikedEvent,
+    PostQuotedEvent,
     PostRepostedEvent,
     PostUpdatedEvent,
 ]) {

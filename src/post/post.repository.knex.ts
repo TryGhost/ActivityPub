@@ -22,6 +22,7 @@ import { PostCreatedEvent } from '@/post/post-created.event';
 import { PostDeletedEvent } from '@/post/post-deleted.event';
 import { PostDerepostedEvent } from '@/post/post-dereposted.event';
 import { PostLikedEvent } from '@/post/post-liked.event';
+import { PostQuotedEvent } from '@/post/post-quoted.event';
 import { PostRepostedEvent } from '@/post/post-reposted.event';
 import { PostUpdatedEvent } from '@/post/post-updated.event';
 
@@ -204,6 +205,11 @@ export class KnexPostRepository {
     async save(post: Post): Promise<void> {
         const isNewPost = post.isNew;
         const isDeletedPost = Post.isDeleted(post);
+        const isQuoteApproved =
+            !isDeletedPost &&
+            (isNewPost || post.isQuoteDirty) &&
+            post.quote !== null &&
+            post.quote.authorization !== null;
 
         if (post.author.id === null) {
             throw new Error(
@@ -556,6 +562,13 @@ export class KnexPostRepository {
                         post.author.username,
                         post.author.isInternal,
                     ),
+                );
+            }
+
+            if (isQuoteApproved) {
+                await this.events.emitAsync(
+                    PostQuotedEvent.getName(),
+                    new PostQuotedEvent(post.id as number),
                 );
             }
 

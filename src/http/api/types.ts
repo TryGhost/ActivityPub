@@ -281,7 +281,7 @@ export interface NotificationDTO {
     /**
      * Type of the notification
      */
-    type: 'like' | 'repost' | 'reply' | 'follow' | 'mention';
+    type: 'like' | 'repost' | 'reply' | 'follow' | 'mention' | 'quote';
     /**
      * Actor of the notification
      */

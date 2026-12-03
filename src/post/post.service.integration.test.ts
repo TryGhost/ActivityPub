@@ -46,6 +46,7 @@ import {
 } from '@/post/post.entity';
 import { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostService } from '@/post/post.service';
+import { PostQuotedEvent } from '@/post/post-quoted.event';
 import { PostUpdatedEvent } from '@/post/post-updated.event';
 import type { ImageStorageService } from '@/storage/image-storage.service';
 import { createTestDb } from '@/test/db';
@@ -1273,8 +1274,14 @@ describe('PostService', () => {
         });
 
         describe('quotes', () => {
+            let quotedListener: ReturnType<
+                typeof vi.fn<(event: PostQuotedEvent) => void>
+            >;
+
             beforeEach(() => {
                 vi.mocked(quoteInteraction.verifyAuthorization).mockReset();
+                quotedListener = vi.fn();
+                events.on(PostQuotedEvent.getName(), quotedListener);
             });
 
             const quoteApId = new URL('https://example.com/post/quote');
@@ -1348,6 +1355,10 @@ describe('PostService', () => {
                     apId: quotedApId,
                     authorization: authorizationId,
                 });
+                expect(quotedListener).toHaveBeenCalledOnce();
+                expect(quotedListener.mock.calls[0][0].getPostId()).toBe(
+                    savedPost?.id,
+                );
 
                 expect(
                     vi.mocked(quoteInteraction.verifyAuthorization).mock
@@ -1372,6 +1383,7 @@ describe('PostService', () => {
                 expect(
                     quoteInteraction.verifyAuthorization,
                 ).not.toHaveBeenCalled();
+                expect(quotedListener).not.toHaveBeenCalled();
             });
 
             it('stores a plain post when the quote authorization fails verification', async () => {
@@ -1435,6 +1447,10 @@ describe('PostService', () => {
                         apId: quotedApId,
                         authorization: authorizationId,
                     });
+                    expect(quotedListener).toHaveBeenCalledOnce();
+                    expect(quotedListener.mock.calls[0][0].getPostId()).toBe(
+                        savedPost?.id,
+                    );
                 });
 
                 it('leaves the post unquoted when the approval fails verification', async () => {
@@ -1452,6 +1468,7 @@ describe('PostService', () => {
 
                     const savedPost = await postRepository.getByApId(quoteApId);
                     expect(savedPost?.quote).toBeNull();
+                    expect(quotedListener).not.toHaveBeenCalled();
                 });
 
                 it('ignores an update attributed to someone other than the post author', async () => {

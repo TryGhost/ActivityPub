@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { waitForAPObjectInFeed } from '../support/feed.js';
 import { createActivity, createObject } from '../support/fixtures.js';
+import { waitForItemInNotifications } from '../support/notifications.js';
 import { fetchActivityPub, waitForRequest } from '../support/request.js';
 import { getExternalWiremock } from '../support/wiremock.js';
 
@@ -143,6 +144,35 @@ Then(
         assert.equal(authorization.interactionTarget, target.id);
     },
 );
+
+When('{string} publishes the approved quote', async function (actorName) {
+    const actor = this.actors[actorName];
+    const quoteAuthorization =
+        this.quoteAccept.result?.id ?? this.quoteAccept.result;
+    const quote = await republishObject({ ...this.quote, quoteAuthorization });
+    const activity = await createActivity('Create', quote, actor);
+
+    const response = await fetchActivityPub(
+        'https://self.test/.ghost/activitypub/inbox/index',
+        {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/ld+json' },
+            body: JSON.stringify(activity),
+        },
+    );
+    assert.equal(response.status, 202);
+
+    this.quote = quote;
+});
+
+Then('the quote is in our notifications', async function () {
+    const found = await waitForItemInNotifications(
+        (notification) =>
+            notification.type === 'quote' &&
+            notification.post?.id === this.quote.id,
+    );
+    assert(found, `Expected quote ${this.quote.id} to be in notifications`);
+});
 
 Given('{string} has a note {string}', async function (actorName, noteName) {
     const actor = this.actors[actorName];

@@ -17,3 +17,9 @@ Feature: Quote requests
     When "Alice" asks to quote "Note"
     Then "Alice" receives an Accept for the quote request
     And the quote authorization approves the quote of "Note"
+
+  Scenario: An approved quote of our note is in our notifications
+    Given "Alice" asks to quote "Note"
+    And "Alice" receives an Accept for the quote request
+    When "Alice" publishes the approved quote
+    Then the quote is in our notifications
