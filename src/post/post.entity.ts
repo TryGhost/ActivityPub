@@ -5,7 +5,7 @@ import z from 'zod';
 import type { Account } from '@/account/account.entity';
 import { BaseEntity } from '@/core/base.entity';
 import { error, ok, type Result } from '@/core/result';
-import { parseURL } from '@/core/url';
+import { parseHttpURL, parseURL } from '@/core/url';
 import { normalizePlainText, sanitizeHtmlForStorage } from '@/helpers/html';
 import { ContentPreparer, type PrepareContentOptions } from '@/post/content';
 
@@ -238,11 +238,7 @@ export class Post extends BaseEntity {
         } else {
             this.apId = apId;
         }
-        if (url === null) {
-            this._url = this.apId;
-        } else {
-            this._url = url;
-        }
+        this._url = parseHttpURL(url) ?? this.apId;
         this._title = Post.normalizeTitle(title);
         this._excerpt = excerpt;
         this._summary = summary;
@@ -324,7 +320,7 @@ export class Post extends BaseEntity {
         this._excerpt = params.excerpt;
         this._summary = params.summary;
         this._imageUrl = params.imageUrl;
-        this._url = params.url;
+        this._url = parseHttpURL(params.url) ?? this.apId;
         this._metadata = params.metadata;
     }
 

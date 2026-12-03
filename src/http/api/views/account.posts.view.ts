@@ -6,6 +6,7 @@ import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { error, getValue, isError, ok, type Result } from '@/core/result';
 import { normalizePlainText, sanitizeHtmlForInline } from '@/helpers/html';
+import { webUrl } from '@/http/api/helpers/web-url';
 import type { PostDTO } from '@/http/api/types';
 import { ContentPreparer } from '@/post/content';
 import {
@@ -797,7 +798,7 @@ export class AccountPostsView {
             sensitive: Boolean(result.post_sensitive),
             contentWarning: result.post_content_warning ?? null,
             content: sanitizeHtmlForInline(result.post_content ?? ''),
-            url: result.post_url,
+            url: webUrl(result.post_url) ?? '',
             featureImageUrl: result.post_image_url ?? null,
             publishedAt: result.post_published_at,
             likeCount: result.post_like_count,
@@ -823,7 +824,7 @@ export class AccountPostsView {
                     result.author_username,
                 ),
                 name: result.author_name ?? '',
-                url: result.author_url ?? '',
+                url: webUrl(result.author_url) ?? '',
                 avatarUrl: result.author_avatar_url ?? '',
                 followedByMe: result.author_followed_by_current_user === 1,
             },
@@ -842,7 +843,7 @@ export class AccountPostsView {
                           result.reposter_username,
                       ),
                       name: result.reposter_name ?? '',
-                      url: result.reposter_url ?? '',
+                      url: webUrl(result.reposter_url) ?? '',
                       avatarUrl: result.reposter_avatar_url ?? '',
                       followedByMe:
                           result.reposter_followed_by_current_user === 1,
@@ -885,8 +886,8 @@ export class AccountPostsView {
                 ),
                 name: result.parent_author_name ?? '',
                 url:
-                    result.parent_author_url ||
-                    result.parent_author_ap_id ||
+                    webUrl(result.parent_author_url) ??
+                    webUrl(result.parent_author_ap_id) ??
                     '',
             },
         };
@@ -924,7 +925,7 @@ export class AccountPostsView {
                 ? ContentPreparer.regenerateContentWarning(contentWarning)
                 : null,
             content: object.content || '',
-            url: object.url || '',
+            url: webUrl(object.url) ?? '',
             featureImageUrl: object.image || null,
             publishedAt: new Date(object.published || ''),
             likeCount: object.likeCount || 0,
@@ -939,7 +940,7 @@ export class AccountPostsView {
                     attributedTo.preferredUsername,
                 ),
                 name: attributedTo.name || '',
-                url: attributedTo.id,
+                url: webUrl(attributedTo.id) ?? '',
                 avatarUrl: attributedTo.icon?.url || '',
                 followedByMe: attributedTo.followedByMe || false,
             },
@@ -955,7 +956,7 @@ export class AccountPostsView {
                               actor.preferredUsername,
                           ),
                           name: actor.name || '',
-                          url: actor.id,
+                          url: webUrl(actor.id) ?? '',
                           avatarUrl: actor.icon?.url || '',
                           followedByMe: actor.followedByMe || false,
                       }

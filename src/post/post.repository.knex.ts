@@ -1024,7 +1024,7 @@ export class KnexPostRepository {
             row.excerpt ? PostSummary.parse(row.excerpt) : null,
             row.summary ? PostSummary.parse(row.summary) : null,
             row.content,
-            new URL(row.url),
+            parseURL(row.url),
             parseURL(row.image_url),
             new Date(row.published_at),
             row.metadata,

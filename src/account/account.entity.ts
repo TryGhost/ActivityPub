@@ -12,6 +12,7 @@ import {
     DomainUnblockedEvent,
     NotificationsReadEvent,
 } from '@/account/events';
+import { parseHttpURL } from '@/core/url';
 import { type CreatePostType, PostType } from '@/post/post.entity';
 
 export interface Account {
@@ -116,7 +117,7 @@ export class AccountEntity implements Account {
             data.username,
             data.name,
             data.bio,
-            data.url,
+            parseHttpURL(data.url) ?? data.apId,
             data.avatarUrl,
             data.bannerImageUrl,
             data.apId,
@@ -153,7 +154,7 @@ export class AccountEntity implements Account {
         const apLiked = !from.isInternal
             ? from.apLiked
             : new URL('/.ghost/activitypub/liked/index', from.host);
-        const url = from.url || apId;
+        const url = parseHttpURL(from.url) ?? apId;
         const apPrivateKey = !from.isInternal ? null : from.apPrivateKey;
         const webfingerHost = from.webfingerHost ?? null;
 

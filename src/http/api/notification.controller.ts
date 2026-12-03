@@ -3,6 +3,7 @@ import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import type { AppContext } from '@/app';
 import { exhaustiveCheck, getError, getValue, isError } from '@/core/result';
 import { normalizePlainText } from '@/helpers/html';
+import { webUrl } from '@/http/api/helpers/web-url';
 import type { NotificationDTO } from '@/http/api/types';
 import { APIRoute, RequireRoles } from '@/http/decorators/route.decorator';
 import { GhostRole } from '@/http/middleware/role-guard';
@@ -66,7 +67,7 @@ export class NotificationController {
                 actor: {
                     id: result.actor_id.toString(),
                     name: result.actor_name,
-                    url: result.actor_url,
+                    url: webUrl(result.actor_url) ?? '',
                     handle: getAccountHandle(
                         getStoredAccountHandleHost({
                             webfingerHost: result.actor_webfinger_host,
@@ -86,7 +87,7 @@ export class NotificationController {
                           sensitive: Boolean(result.post_sensitive),
                           contentWarning: result.post_content_warning ?? null,
                           content: result.post_content,
-                          url: result.post_url,
+                          url: webUrl(result.post_url) ?? '',
                           likeCount: result.post_like_count || 0,
                           likedByMe: result.post_liked_by_user === 1,
                           replyCount: result.post_reply_count || 0,
@@ -115,7 +116,7 @@ export class NotificationController {
                           contentWarning:
                               result.in_reply_to_post_content_warning ?? null,
                           content: result.in_reply_to_post_content,
-                          url: result.in_reply_to_post_url,
+                          url: webUrl(result.in_reply_to_post_url) ?? '',
                       }
                     : null,
             };

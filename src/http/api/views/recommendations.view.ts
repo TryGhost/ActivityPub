@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 
 import { getAccountHandle } from '@/account/utils';
 import { sanitizeProfileHtml } from '@/helpers/html';
+import { webUrl } from '@/http/api/helpers/web-url';
 import type { ExploreAccountDTO } from '@/http/api/types';
 import { domainBlockMatchesAccount } from '@/moderation/domain-blocks';
 
@@ -152,7 +153,7 @@ export class RecommendationsView {
             handle: getAccountHandle(result.domain, result.username),
             avatarUrl: result.avatar_url || null,
             bio: sanitizeProfileHtml(result.bio || ''),
-            url: result.url || null,
+            url: webUrl(result.url),
             followedByMe: false, // Recommendations are accounts the viewer doesn't follow
         }));
     }
