@@ -15,11 +15,36 @@ import {
 } from '@/account/events';
 import { PostType } from '@/post/post.entity';
 import {
+    createExternalAccountDraftData,
     createInternalAccountDraftData,
     createTestInternalAccount,
 } from '@/test/account-entity-test-helpers';
 
 describe('AccountEntity', () => {
+    it('uses the actor ID for a non-HTTP profile URL', async () => {
+        const data = await createExternalAccountDraftData({
+            username: 'alice',
+            name: 'Alice',
+            bio: null,
+            avatarUrl: null,
+            bannerImageUrl: null,
+            customFields: null,
+            apFollowers: null,
+            apInbox: null,
+            apId: new URL('https://example.test/users/alice'),
+            url: new URL('urn:example:profile'),
+        });
+        const draft = AccountEntity.draft(data);
+        const account = AccountEntity.create({
+            ...draft,
+            id: 1,
+            url: new URL('urn:example:profile'),
+        });
+
+        expect(draft.url).toEqual(data.apId);
+        expect(account.url).toEqual(data.apId);
+    });
+
     it('Uses the apId if the url is missing', async () => {
         const account = await createTestInternalAccount(1, {
             host: new URL('http://foobar.com'),

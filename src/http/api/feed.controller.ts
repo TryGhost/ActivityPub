@@ -10,6 +10,7 @@ import type {
 } from '@/feed/feed.service';
 import { normalizePlainText } from '@/helpers/html';
 import { requireParam } from '@/http/api/helpers/request';
+import { webUrl } from '@/http/api/helpers/web-url';
 import type { PostDTO } from '@/http/api/types';
 import { APIRoute, RequireRoles } from '@/http/decorators/route.decorator';
 import { GhostRole } from '@/http/middleware/role-guard';
@@ -165,7 +166,7 @@ export class FeedController {
                 sensitive: Boolean(result.post_sensitive),
                 contentWarning: result.post_content_warning ?? null,
                 content: result.post_content ?? '',
-                url: result.post_url,
+                url: webUrl(result.post_url) ?? '',
                 featureImageUrl: result.post_image_url ?? null,
                 publishedAt: result.post_published_at,
                 likeCount: result.post_like_count,
@@ -191,7 +192,7 @@ export class FeedController {
                         result.author_username,
                     ),
                     name: result.author_name ?? '',
-                    url: result.author_url ?? '',
+                    url: webUrl(result.author_url) ?? '',
                     avatarUrl: result.author_avatar_url ?? '',
                     followedByMe: result.author_followed_by_user === 1,
                 },
@@ -210,7 +211,7 @@ export class FeedController {
                               result.reposter_username,
                           ),
                           name: result.reposter_name ?? '',
-                          url: result.reposter_url ?? '',
+                          url: webUrl(result.reposter_url) ?? '',
                           avatarUrl: result.reposter_avatar_url ?? '',
                           followedByMe: result.reposter_followed_by_user === 1,
                       }
