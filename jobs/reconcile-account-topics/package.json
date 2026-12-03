@@ -4,6 +4,6 @@
     "dependencies": {
         "@fedify/vocab": "2.4.6",
         "@fedify/webfinger": "2.4.6",
-        "mysql2": "3.24.6"
+        "mysql2": "3.26.0"
     }
 }
