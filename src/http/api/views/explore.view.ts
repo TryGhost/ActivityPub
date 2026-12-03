@@ -1,7 +1,7 @@
 import type { Knex } from 'knex';
 
 import { getAccountHandle } from '@/account/utils';
-import { sanitizeHtml } from '@/helpers/html';
+import { sanitizeProfileHtml } from '@/helpers/html';
 import type { ExploreAccountDTO } from '@/http/api/types';
 import { domainBlockMatchesAccount } from '@/moderation/domain-blocks';
 
@@ -92,7 +92,7 @@ export class ExploreView {
             name: result.name || '',
             handle: getAccountHandle(result.domain, result.username),
             avatarUrl: result.avatar_url || null,
-            bio: sanitizeHtml(result.bio || ''),
+            bio: sanitizeProfileHtml(result.bio || ''),
             url: result.url || null,
             followedByMe: result.followed_by_me === 1,
         }));

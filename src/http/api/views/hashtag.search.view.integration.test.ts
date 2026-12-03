@@ -76,4 +76,12 @@ describe('HashtagSearchView', () => {
         expect(results).toHaveLength(10);
         expect(results[0]).toEqual({ name: 'tag00' });
     });
+
+    it('should return the exact match before names that differ only by accent', async () => {
+        await db('hashtags').insert([{ name: 'café' }, { name: 'cafe' }]);
+
+        const results = await hashtagSearchView.search('cafe');
+
+        expect(results).toEqual([{ name: 'cafe' }, { name: 'café' }]);
+    });
 });

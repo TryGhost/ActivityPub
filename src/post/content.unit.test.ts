@@ -890,6 +890,20 @@ describe('ContentPreparer', () => {
             expect(result).toEqual(['Coffee', 'café']);
         });
 
+        it('should find hashtags in decoded text', () => {
+            expect(
+                ContentPreparer.findHashtagsInText('<p>#gh&#111;st</p>'),
+            ).toEqual(['ghost']);
+        });
+
+        it('should ignore quoted attribute content', () => {
+            expect(
+                ContentPreparer.findHashtagsInText(
+                    '<p title="1 > #ghost">Hello</p>',
+                ),
+            ).toEqual([]);
+        });
+
         it('should not treat text right after a link as a hashtag', () => {
             expect(
                 ContentPreparer.findHashtagsInText(

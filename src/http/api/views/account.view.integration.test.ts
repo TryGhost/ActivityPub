@@ -116,6 +116,41 @@ describe('AccountView', () => {
             expect(view!.bio).not.toContain('alert(1)');
         });
 
+        it('should sanitize HTML in custom fields', async () => {
+            const [account] = await fixtureManager.createInternalAccount();
+
+            await db('accounts')
+                .where({ id: account.id })
+                .update({
+                    custom_fields: JSON.stringify({
+                        Website:
+                            '<a href="https://example.com">example.com</a>',
+                        Other: '<form action="/example" method="post"><input type="hidden" name="a" value="b"><button type="submit"></button></form>',
+                    }),
+                });
+
+            const view = await accountView.viewById(account.id!);
+
+            expect(view).not.toBeNull();
+            expect(view!.customFields).toEqual({
+                Website:
+                    '<a href="https://example.com" rel="nofollow noopener noreferrer" target="_blank">example.com</a>',
+            });
+        });
+
+        it('should not return a profile URL that is not http(s)', async () => {
+            const [account] = await fixtureManager.createInternalAccount();
+
+            await db('accounts').where({ id: account.id }).update({
+                url: 'javascript:alert(1)',
+            });
+
+            const view = await accountView.viewById(account.id!);
+
+            expect(view).not.toBeNull();
+            expect(view!.url).toBeNull();
+        });
+
         it('should not be able to view an external account by its ID', async () => {
             const account = await fixtureManager.createExternalAccount();
 
@@ -423,6 +458,41 @@ describe('AccountView', () => {
             expect(view!.blockedByMe).toBe(false);
             expect(view!.domainBlockedByMe).toBe(false);
             expect(view!.customFields).toEqual(account.customFields || {});
+        });
+
+        it('should sanitize HTML in custom fields', async () => {
+            const [account] = await fixtureManager.createInternalAccount();
+
+            await db('accounts')
+                .where({ id: account.id })
+                .update({
+                    custom_fields: JSON.stringify({
+                        Website:
+                            '<a href="https://example.com">example.com</a>',
+                        Other: '<form action="/example" method="post"><input type="hidden" name="a" value="b"><button type="submit"></button></form>',
+                    }),
+                });
+
+            const view = await accountView.viewByApId(account.apId.toString());
+
+            expect(view).not.toBeNull();
+            expect(view!.customFields).toEqual({
+                Website:
+                    '<a href="https://example.com" rel="nofollow noopener noreferrer" target="_blank">example.com</a>',
+            });
+        });
+
+        it('should not return a profile URL that is not http(s)', async () => {
+            const [account] = await fixtureManager.createInternalAccount();
+
+            await db('accounts').where({ id: account.id }).update({
+                url: 'javascript:alert(1)',
+            });
+
+            const view = await accountView.viewByApId(account.apId.toString());
+
+            expect(view).not.toBeNull();
+            expect(view!.url).toBeNull();
         });
 
         it('should include the number of posts for the account', async () => {
