@@ -118,6 +118,41 @@ describe('fetchPublic', () => {
         }
     });
 
+    describe('with httpsOnly', () => {
+        it('does not request a plain HTTP URL', async () => {
+            await expect(
+                fetchPublic('http://1.1.1.1/', undefined, { httpsOnly: true }),
+            ).rejects.toThrow(UrlError);
+            expect(fetch).not.toHaveBeenCalled();
+        });
+
+        it('does not follow a redirect to plain HTTP', async () => {
+            vi.mocked(fetch).mockResolvedValueOnce(
+                redirect('http://8.8.8.8/jwks.json'),
+            );
+
+            await expect(
+                fetchPublic(PUBLIC_URL, undefined, { httpsOnly: true }),
+            ).rejects.toThrow(UrlError);
+            expect(fetchedUrls()).toEqual([PUBLIC_URL]);
+        });
+    });
+
+    it('sets the given search params on every hop', async () => {
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(redirect(OTHER_PUBLIC_URL))
+            .mockResolvedValueOnce(Response.json({}));
+
+        await fetchPublic(PUBLIC_URL, undefined, {
+            searchParams: { check: '1' },
+        });
+
+        expect(fetchedUrls()).toEqual([
+            `${PUBLIC_URL}?check=1`,
+            `${OTHER_PUBLIC_URL}?check=1`,
+        ]);
+    });
+
     it('refuses methods other than GET', async () => {
         await expect(
             fetchPublic(PUBLIC_URL, { method: 'POST', body: 'x' }),
