@@ -1,8 +1,14 @@
-import { UrlError, validatePublicUrl } from '@fedify/vocab-runtime';
+import { UrlError } from '@fedify/vocab-runtime';
+import {
+    openDirectFetch,
+    openPublicFetch,
+} from '@fedify/vocab-runtime/internal';
 
 import { allowPrivateAddress } from '@/helpers/environment';
 
 export const MAX_REDIRECTS = 5;
+
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 export type PublicFetchOptions = {
     /** Refuse any hop that is not HTTPS */
@@ -17,6 +23,9 @@ export type PublicFetchOptions = {
 /**
  * GET a URL on a site's public address, following redirects only to other
  * public addresses, the way Fedify's document loaders do
+ *
+ * Each hop connects to the addresses that were checked, rather than
+ * resolving the hostname a second time
  *
  * Takes the same first two arguments as `fetch()` so it can be passed to ky as
  * `fetch`
@@ -35,36 +44,39 @@ export async function fetchPublic(
     let url = new URL(request.url);
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-        url = await prepareHop(url, options);
+        url = prepareHop(url, options);
 
-        const response = await fetch(url, {
-            headers: request.headers,
-            signal: request.signal,
-            redirect: 'manual',
-        });
+        const session = allowPrivateAddress()
+            ? await openDirectFetch(url)
+            : await openPublicFetch(url, { signal: request.signal });
 
-        const location = response.headers.get('location');
+        try {
+            const response = await session.fetch(url, {
+                headers: request.headers,
+                signal: request.signal,
+            });
 
-        if (response.status < 300 || response.status >= 400 || !location) {
-            return response;
+            const location = response.headers.get('location');
+
+            if (response.status < 300 || response.status >= 400 || !location) {
+                return await detach(response);
+            }
+
+            url = new URL(location, url);
+        } finally {
+            await session.close();
         }
-
-        url = new URL(location, url);
     }
 
     throw new Error(`Too many redirects fetching ${request.url}`);
 }
 
-async function prepareHop(
+function prepareHop(
     url: URL,
     { httpsOnly = false, searchParams = {} }: PublicFetchOptions,
-): Promise<URL> {
+): URL {
     if (httpsOnly && url.protocol !== 'https:') {
         throw new UrlError(`Only HTTPS is allowed: ${url.href}`);
-    }
-
-    if (!allowPrivateAddress()) {
-        await validatePublicUrl(url.href);
     }
 
     const prepared = new URL(url);
@@ -74,4 +86,20 @@ async function prepareHop(
     }
 
     return prepared;
+}
+
+/**
+ * Copy a response so it can be read after its session is closed
+ */
+async function detach(response: Response): Promise<Response> {
+    return new Response(
+        NULL_BODY_STATUSES.has(response.status)
+            ? null
+            : await response.arrayBuffer(),
+        {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+        },
+    );
 }

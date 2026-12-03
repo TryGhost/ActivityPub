@@ -4,6 +4,14 @@ import { UrlError } from '@fedify/vocab-runtime';
 
 import { fetchPublic, MAX_REDIRECTS } from '@/helpers/public-fetch';
 
+vi.mock('@fedify/vocab-runtime/internal', async (importOriginal) => {
+    const { unpinnedPublicFetch } = await import(
+        '@/test/unpinned-public-fetch'
+    );
+
+    return unpinnedPublicFetch(importOriginal);
+});
+
 // IP literals so the address check needs no DNS lookup
 const PUBLIC_URL = 'https://1.1.1.1/ghost/.well-known/jwks.json';
 const OTHER_PUBLIC_URL = 'https://8.8.8.8/jwks.json';
@@ -151,6 +159,30 @@ describe('fetchPublic', () => {
             `${PUBLIC_URL}?check=1`,
             `${OTHER_PUBLIC_URL}?check=1`,
         ]);
+    });
+
+    it('returns a response without a body', async () => {
+        vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+
+        const response = await fetchPublic(PUBLIC_URL);
+
+        expect(response.status).toBe(204);
+        expect(response.body).toBeNull();
+    });
+
+    it('keeps the status and headers of the response', async () => {
+        vi.mocked(fetch).mockResolvedValue(
+            new Response('Not Found', {
+                status: 404,
+                headers: { 'content-type': 'text/plain' },
+            }),
+        );
+
+        const response = await fetchPublic(PUBLIC_URL);
+
+        expect(response.status).toBe(404);
+        expect(response.headers.get('content-type')).toBe('text/plain');
+        expect(await response.text()).toBe('Not Found');
     });
 
     it('refuses methods other than GET', async () => {

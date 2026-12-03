@@ -24,6 +24,14 @@ vi.mock('@fedify/vocab-runtime', async (importOriginal) => ({
     validatePublicUrl: vi.fn(),
 }));
 
+vi.mock('@fedify/vocab-runtime/internal', async (importOriginal) => {
+    const { unpinnedPublicFetch } = await import(
+        '@/test/unpinned-public-fetch'
+    );
+
+    return unpinnedPublicFetch(importOriginal);
+});
+
 function dnsError(code: string) {
     return Object.assign(new Error(code), { code });
 }

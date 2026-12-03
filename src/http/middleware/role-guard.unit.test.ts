@@ -25,6 +25,14 @@ import type { HonoContextVariables } from '@/app';
 import { createRoleMiddleware, type JWK } from '@/http/middleware/role-guard';
 import { redirectingFetch } from '@/test/redirecting-fetch';
 
+vi.mock('@fedify/vocab-runtime/internal', async (importOriginal) => {
+    const { unpinnedPublicFetch } = await import(
+        '@/test/unpinned-public-fetch'
+    );
+
+    return unpinnedPublicFetch(importOriginal);
+});
+
 vi.mock('@fedify/vocab-runtime', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@fedify/vocab-runtime')>()),
     validatePublicUrl: vi.fn(async (url: string) => {
