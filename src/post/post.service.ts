@@ -40,6 +40,8 @@ import type { KnexPostRepository, Outbox } from '@/post/post.repository.knex';
 import type { VerificationError } from '@/storage/adapters/storage-adapter';
 import type { ImageStorageService } from '@/storage/image-storage.service';
 
+const MAX_REPLY_ANCESTORS = 20;
+
 type GetByApIdError = 'upstream-error' | 'not-a-post' | 'missing-author';
 
 type InteractionError = 'cannot-interact';
@@ -160,6 +162,14 @@ export class PostService {
      * TODO: Update to use error objects instead of string literals - @see ADR-0005
      */
     async getByApId(id: URL): Promise<Result<Post, GetByApIdError>> {
+        return this.resolvePost(id, new Set());
+    }
+
+    private async resolvePost(
+        id: URL,
+        visitedIds: Set<string>,
+    ): Promise<Result<Post, GetByApIdError>> {
+        visitedIds.add(id.href);
         const post = await this.postRepository.getByApId(id);
         // Return the stored post as-is. Sensitive/content-warning (like
         // content and attachments) are classified at first ingest and not
@@ -207,20 +217,26 @@ export class PostService {
         }
 
         let inReplyTo = null;
-        if (foundObject.replyTargetId) {
-            const found = await this.getByApId(foundObject.replyTargetId);
+        const parentId = foundObject.replyTargetId;
+        // The visited set includes the requested post as well as its ancestors.
+        if (
+            parentId &&
+            visitedIds.size <= MAX_REPLY_ANCESTORS &&
+            !visitedIds.has(parentId.href)
+        ) {
+            const found = await this.resolvePost(parentId, visitedIds);
             if (isError(found)) {
                 const error = getError(found);
                 let errorMessage: string;
                 switch (error) {
                     case 'upstream-error':
-                        errorMessage = `Failed to fetch parent post for reply ${foundObject.id}, parent id : ${foundObject.replyTargetId}`;
+                        errorMessage = `Failed to fetch parent post for reply ${foundObject.id}, parent id : ${parentId}`;
                         break;
                     case 'not-a-post':
-                        errorMessage = `Parent post for reply ${foundObject.id}, parent id : ${foundObject.replyTargetId}, is not an instance of Note or Article`;
+                        errorMessage = `Parent post for reply ${foundObject.id}, parent id : ${parentId}, is not an instance of Note or Article`;
                         break;
                     case 'missing-author':
-                        errorMessage = `Parent post for reply ${foundObject.id}, parent id : ${foundObject.replyTargetId}, has no author`;
+                        errorMessage = `Parent post for reply ${foundObject.id}, parent id : ${parentId}, has no author`;
                         break;
                     default: {
                         exhaustiveCheck(error);
