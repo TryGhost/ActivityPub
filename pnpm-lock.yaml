@@ -275,6 +275,9 @@ importers:
       sharp:
         specifier: 0.35.6
         version: 0.35.6(@types/node@26.6.6)
+      undici:
+        specifier: 7.30.2
+        version: 7.30.2
       uuid:
         specifier: 14.0.3
         version: 14.0.3

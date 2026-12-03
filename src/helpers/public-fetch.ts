@@ -1,4 +1,13 @@
-import { UrlError, validatePublicUrl } from '@fedify/vocab-runtime';
+import dns from 'node:dns';
+import type { LookupFunction } from 'node:net';
+
+import {
+    isValidPublicIPv4Address,
+    isValidPublicIPv6Address,
+    UrlError,
+    validatePublicUrl,
+} from '@fedify/vocab-runtime';
+import { Agent } from 'undici';
 
 import { allowPrivateAddress } from '@/helpers/environment';
 
@@ -37,17 +46,14 @@ export async function fetchPublic(
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         url = await prepareHop(url, options);
 
-        const response = await fetch(url, {
-            headers: request.headers,
-            signal: request.signal,
-            redirect: 'manual',
-        });
-
+        const response = await requestHop(url, request);
         const location = response.headers.get('location');
 
         if (response.status < 300 || response.status >= 400 || !location) {
             return response;
         }
+
+        response.body?.cancel().catch(() => {});
 
         url = new URL(location, url);
     }
@@ -74,4 +80,86 @@ async function prepareHop(
     }
 
     return prepared;
+}
+
+async function requestHop(url: URL, request: Request): Promise<Response> {
+    const init: RequestInit = {
+        headers: request.headers,
+        signal: request.signal,
+        redirect: 'manual',
+    };
+
+    if (allowPrivateAddress()) {
+        return fetch(url, init);
+    }
+
+    try {
+        return await fetch(url, {
+            ...init,
+            dispatcher: getPublicAgent(),
+        } as RequestInit);
+    } catch (err) {
+        throw findUrlError(err) ?? err;
+    }
+}
+
+let publicAgent: Agent | undefined;
+
+/**
+ * An agent whose connections resolve the hostname through
+ * `lookupPublicAddress`, so the address a request connects to is the address
+ * that was checked
+ */
+function getPublicAgent(): Agent {
+    publicAgent ??= new Agent({ connect: { lookup: lookupPublicAddress } });
+
+    return publicAgent;
+}
+
+const lookupPublicAddress: LookupFunction = (hostname, options, callback) => {
+    dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
+        if (err) {
+            callback(err, []);
+            return;
+        }
+
+        const refused = addresses.find(
+            ({ address, family }) =>
+                !(family === 6
+                    ? isValidPublicIPv6Address(address)
+                    : isValidPublicIPv4Address(address)),
+        );
+
+        if (refused || addresses.length === 0) {
+            callback(
+                new UrlError(
+                    `Invalid or private address: ${refused?.address ?? hostname}`,
+                ),
+                [],
+            );
+            return;
+        }
+
+        if (options.all) {
+            callback(null, addresses);
+        } else {
+            callback(null, addresses[0].address, addresses[0].family);
+        }
+    });
+};
+
+/**
+ * `fetch()` wraps an error raised while connecting, so look for ours in the
+ * chain of causes
+ */
+function findUrlError(err: unknown): UrlError | null {
+    for (let depth = 0; depth < 5 && err instanceof Error; depth++) {
+        if (err instanceof UrlError) {
+            return err;
+        }
+
+        err = err.cause;
+    }
+
+    return null;
 }

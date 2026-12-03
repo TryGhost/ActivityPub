@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import dns from 'node:dns';
+import dnsPromises from 'node:dns/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
 import { UrlError } from '@fedify/vocab-runtime';
 
 import { fetchPublic, MAX_REDIRECTS } from '@/helpers/public-fetch';
@@ -151,6 +156,74 @@ describe('fetchPublic', () => {
             `${PUBLIC_URL}?check=1`,
             `${OTHER_PUBLIC_URL}?check=1`,
         ]);
+    });
+
+    it('cancels the body of a redirect it follows', async () => {
+        const redirectResponse = new Response('moved', {
+            status: 302,
+            headers: { location: OTHER_PUBLIC_URL },
+        });
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(redirectResponse)
+            .mockResolvedValueOnce(Response.json({ ok: true }));
+
+        await fetchPublic(PUBLIC_URL);
+
+        await expect(redirectResponse.text()).rejects.toThrow();
+    });
+
+    describe('when connecting', () => {
+        const HOSTNAME = 'site.test';
+
+        let server: Server;
+        let requests: number;
+
+        beforeEach(async () => {
+            vi.unstubAllGlobals();
+
+            requests = 0;
+            server = createServer((_req, res) => {
+                requests++;
+                res.end('internal');
+            });
+
+            await new Promise<void>((resolve) =>
+                server.listen(0, '127.0.0.1', resolve),
+            );
+        });
+
+        afterEach(async () => {
+            vi.restoreAllMocks();
+
+            await new Promise((resolve) => server.close(resolve));
+        });
+
+        it('does not connect to a non-public address that passed the earlier check', async () => {
+            const { port } = server.address() as AddressInfo;
+
+            // The hostname has a public address when it is checked...
+            vi.spyOn(dnsPromises, 'lookup').mockResolvedValue([
+                { address: '1.1.1.1', family: 4 },
+            ] as never);
+
+            // ...and a different one by the time the request connects
+            const connectLookup = vi.spyOn(dns, 'lookup').mockImplementation(((
+                _hostname: string,
+                _options: unknown,
+                callback: (
+                    err: null,
+                    addresses: { address: string; family: number }[],
+                ) => void,
+            ) => {
+                callback(null, [{ address: '127.0.0.1', family: 4 }]);
+            }) as never);
+
+            await expect(
+                fetchPublic(`http://${HOSTNAME}:${port}/`),
+            ).rejects.toThrow(UrlError);
+            expect(connectLookup).toHaveBeenCalled();
+            expect(requests).toBe(0);
+        });
     });
 
     it('refuses methods other than GET', async () => {
