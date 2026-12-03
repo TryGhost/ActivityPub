@@ -12,10 +12,8 @@ import {
     type Ok,
     type Error as ResultError,
 } from '@/core/result';
-import {
-    AtprotoHandleResolver,
-    MAX_WELL_KNOWN_REDIRECTS,
-} from '@/integration/atproto-handle.resolver';
+import { MAX_REDIRECTS } from '@/helpers/public-fetch';
+import { AtprotoHandleResolver } from '@/integration/atproto-handle.resolver';
 
 vi.mock('node:dns/promises', () => ({
     resolveTxt: vi.fn(),
@@ -260,7 +258,7 @@ describe('AtprotoHandleResolver', () => {
             );
 
             expect(await resolver.resolveHttps('example.com')).toBeNull();
-            expect(fetch).toHaveBeenCalledTimes(MAX_WELL_KNOWN_REDIRECTS + 1);
+            expect(fetch).toHaveBeenCalledTimes(MAX_REDIRECTS + 1);
         });
 
         it('returns null for a redirect without a location', async () => {
