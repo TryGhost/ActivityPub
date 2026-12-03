@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isActor, lookupObject, Person } from '@fedify/vocab';
+import { UrlError } from '@fedify/vocab-runtime';
 import type { Knex } from 'knex';
 
 import type { AccountEntity } from '@/account/account.entity';
@@ -10,6 +11,7 @@ import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory'
 import type { AsyncEvents } from '@/core/events';
 import { error, ok } from '@/core/result';
 import * as lookupHelpers from '@/lookup-helpers';
+import { redirectingFetch } from '@/test/redirecting-fetch';
 
 vi.mock('@fedify/vocab', async () => {
     const original = await vi.importActual('@fedify/vocab');
@@ -20,6 +22,15 @@ vi.mock('@fedify/vocab', async () => {
         lookupObject: vi.fn(),
     };
 });
+
+vi.mock('@fedify/vocab-runtime', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@fedify/vocab-runtime')>()),
+    validatePublicUrl: vi.fn(async (url: string) => {
+        if (new URL(url).hostname === '10.0.0.1') {
+            throw new UrlError(`Invalid or private address: ${url}`);
+        }
+    }),
+}));
 
 vi.mock('@/lookup-helpers', () => ({
     lookupActorProfile: vi.fn(),
@@ -108,9 +119,50 @@ describe('AccountService', () => {
                     'https://example.com/.well-known/webfinger?resource=acct%3Aindex%40example.com',
                 ),
                 expect.objectContaining({
-                    redirect: 'follow',
+                    redirect: 'manual',
                 }),
             );
+        });
+
+        describe('when the domain redirects to a non-public address', () => {
+            const nonPublicUrl = 'http://10.0.0.1/webfinger';
+
+            beforeEach(() => {
+                vi.stubEnv('NODE_ENV', 'production');
+                vi.stubEnv('ALLOW_PRIVATE_ADDRESS', 'false');
+            });
+
+            afterEach(() => {
+                vi.unstubAllEnvs();
+            });
+
+            it('does not request the non-public address', async () => {
+                const network = redirectingFetch(
+                    'https://example.com/.well-known/webfinger?resource=acct%3Aindex%40example.com',
+                    nonPublicUrl,
+                    {
+                        subject: 'acct:index@example.com',
+                        links: [
+                            {
+                                rel: 'self',
+                                type: 'application/activity+json',
+                                href: 'https://blog.example.com/users/index',
+                            },
+                        ],
+                    },
+                );
+                vi.stubGlobal('fetch', vi.fn(network.fetch));
+
+                const result = await accountService.validateWebfingerHost(
+                    account,
+                    'example.com',
+                );
+
+                expect(result).toEqual(
+                    error({ type: 'not-reachable', host: 'example.com' }),
+                );
+                expect(network.requested).not.toContain(nonPublicUrl);
+            });
         });
 
         it('rejects invalid domains', async () => {

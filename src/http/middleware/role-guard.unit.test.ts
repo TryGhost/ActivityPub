@@ -16,12 +16,23 @@ import type {
     KvStoreListEntry,
     KvStoreSetOptions,
 } from '@fedify/fedify';
+import { UrlError, validatePublicUrl } from '@fedify/vocab-runtime';
 import type { Logger } from '@logtape/logtape';
 import { Hono } from 'hono';
 import jwt from 'jsonwebtoken';
 
 import type { HonoContextVariables } from '@/app';
 import { createRoleMiddleware, type JWK } from '@/http/middleware/role-guard';
+import { redirectingFetch } from '@/test/redirecting-fetch';
+
+vi.mock('@fedify/vocab-runtime', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@fedify/vocab-runtime')>()),
+    validatePublicUrl: vi.fn(async (url: string) => {
+        if (new URL(url).hostname === '10.0.0.1') {
+            throw new UrlError(`Invalid or private address: ${url}`);
+        }
+    }),
+}));
 
 type TestKey = {
     kid: string;
@@ -381,6 +392,36 @@ describe('createRoleMiddleware', () => {
             'JWKS_MISSING',
         );
         expect(fetchMock).toHaveBeenCalledTimes(6);
+    });
+
+    describe('when the site redirects the key set to a non-public address', () => {
+        const NON_PUBLIC_JWKS_URL = 'http://10.0.0.1/jwks.json';
+        let requested: string[];
+
+        beforeEach(() => {
+            vi.stubEnv('NODE_ENV', 'production');
+            vi.stubEnv('ALLOW_PRIVATE_ADDRESS', 'false');
+
+            const network = redirectingFetch(
+                `https://${HOST}/ghost/.well-known/jwks.json`,
+                NON_PUBLIC_JWKS_URL,
+                { keys: servedKeys },
+            );
+            requested = network.requested;
+            fetchMock.mockImplementation(network.fetch);
+        });
+
+        afterEach(() => {
+            vi.unstubAllEnvs();
+        });
+
+        it('does not request the non-public address', async () => {
+            const res = await request(signToken(oldKey));
+
+            expect(res.status).toBe(401);
+            expect(requested).not.toContain(NON_PUBLIC_JWKS_URL);
+            expect(validatePublicUrl).toHaveBeenCalledWith(NON_PUBLIC_JWKS_URL);
+        });
     });
 
     it('treats requests without an authorization header as Anonymous', async () => {

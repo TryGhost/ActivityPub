@@ -35,6 +35,7 @@ import {
 } from '@/core/result';
 import { parseURL } from '@/core/url';
 import { isHandle } from '@/helpers/activitypub/actor';
+import { fetchPublic } from '@/helpers/public-fetch';
 import {
     lookupObject as lookupActivityPubObject,
     lookupActorProfile,
@@ -313,11 +314,10 @@ export class AccountService {
         let response: Response;
 
         try {
-            response = await fetch(url, {
+            response = await fetchPublic(url, {
                 headers: {
                     accept: 'application/jrd+json, application/json',
                 },
-                redirect: 'follow',
                 signal: AbortSignal.timeout(5000),
             });
         } catch (_err) {
