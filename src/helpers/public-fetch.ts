@@ -44,7 +44,7 @@ export async function fetchPublic(
     let url = new URL(request.url);
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-        url = await prepareHop(url, options);
+        url = await prepareHop(url, options, request.signal);
 
         const response = await requestHop(url, request);
         const location = response.headers.get('location');
@@ -64,13 +64,16 @@ export async function fetchPublic(
 async function prepareHop(
     url: URL,
     { httpsOnly = false, searchParams = {} }: PublicFetchOptions,
+    signal: AbortSignal,
 ): Promise<URL> {
+    signal.throwIfAborted();
+
     if (httpsOnly && url.protocol !== 'https:') {
         throw new UrlError(`Only HTTPS is allowed: ${url.href}`);
     }
 
     if (!allowPrivateAddress()) {
-        await validatePublicUrl(url.href);
+        await abortable(validatePublicUrl(url.href), signal);
     }
 
     const prepared = new URL(url);
@@ -80,6 +83,25 @@ async function prepareHop(
     }
 
     return prepared;
+}
+
+/**
+ * Wait for a promise only until the signal aborts, for work that can't be
+ * cancelled once it has started
+ */
+async function abortable<T>(promise: Promise<T>, signal: AbortSignal) {
+    let onAbort = () => {};
+
+    const aborted = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, { once: true });
+    });
+
+    try {
+        return await Promise.race([promise, aborted]);
+    } finally {
+        signal.removeEventListener('abort', onAbort);
+    }
 }
 
 async function requestHop(url: URL, request: Request): Promise<Response> {

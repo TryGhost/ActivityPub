@@ -5,9 +5,19 @@ import dnsPromises from 'node:dns/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { UrlError } from '@fedify/vocab-runtime';
+import { UrlError, validatePublicUrl } from '@fedify/vocab-runtime';
 
 import { fetchPublic, MAX_REDIRECTS } from '@/helpers/public-fetch';
+
+vi.mock('@fedify/vocab-runtime', async (importOriginal) => {
+    const original =
+        await importOriginal<typeof import('@fedify/vocab-runtime')>();
+
+    return {
+        ...original,
+        validatePublicUrl: vi.fn(original.validatePublicUrl),
+    };
+});
 
 // IP literals so the address check needs no DNS lookup
 const PUBLIC_URL = 'https://1.1.1.1/ghost/.well-known/jwks.json';
@@ -23,6 +33,7 @@ describe('fetchPublic', () => {
         vi.stubEnv('NODE_ENV', 'production');
         vi.stubEnv('ALLOW_PRIVATE_ADDRESS', 'false');
         vi.stubGlobal('fetch', vi.fn());
+        vi.mocked(validatePublicUrl).mockClear();
     });
 
     afterEach(() => {
@@ -156,6 +167,25 @@ describe('fetchPublic', () => {
             `${PUBLIC_URL}?check=1`,
             `${OTHER_PUBLIC_URL}?check=1`,
         ]);
+    });
+
+    it('stops waiting for the address check when the request is aborted', async () => {
+        vi.mocked(validatePublicUrl).mockImplementationOnce(
+            () => new Promise(() => {}),
+        );
+
+        await expect(
+            fetchPublic(PUBLIC_URL, { signal: AbortSignal.timeout(10) }),
+        ).rejects.toThrow(expect.objectContaining({ name: 'TimeoutError' }));
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('does not start a request that is already aborted', async () => {
+        await expect(
+            fetchPublic(PUBLIC_URL, { signal: AbortSignal.abort() }),
+        ).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
+        expect(validatePublicUrl).not.toHaveBeenCalled();
+        expect(fetch).not.toHaveBeenCalled();
     });
 
     it('cancels the body of a redirect it follows', async () => {
