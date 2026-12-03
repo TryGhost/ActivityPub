@@ -120,6 +120,64 @@ describe('HashtagPostsImportService', () => {
     });
 
     describe('import', () => {
+        it('should import posts directly from an unpaginated outbox', async () => {
+            vi.mocked(lookupObject).mockResolvedValue(
+                new Person({
+                    id: new URL('https://tags.pub/user/ghost'),
+                    outbox: new OrderedCollection({
+                        id: new URL('https://tags.pub/user/ghost/outbox'),
+                        items: [getBoost(1), getBoost(2)],
+                    }),
+                }),
+            );
+
+            await getService('tags.pub').import('ghost');
+
+            expect(
+                vi
+                    .mocked(postService.getByApId)
+                    .mock.calls.map(([apId]) => apId.href),
+            ).toEqual([
+                'https://mastodon.example/statuses/1',
+                'https://mastodon.example/statuses/2',
+            ]);
+            expect(logging.error).not.toHaveBeenCalled();
+        });
+
+        it('should honor withdrawn boosts and the import limit in an unpaginated outbox', async () => {
+            vi.mocked(lookupObject).mockResolvedValue(
+                new Person({
+                    id: new URL('https://tags.pub/user/ghost'),
+                    outbox: new OrderedCollection({
+                        id: new URL('https://tags.pub/user/ghost/outbox'),
+                        items: [
+                            new Undo({
+                                object: getBoost(0).id,
+                            }),
+                            ...Array.from({ length: 12 }, (_, index) =>
+                                getBoost(index),
+                            ),
+                        ],
+                    }),
+                }),
+            );
+
+            await getService('tags.pub').import('ghost');
+
+            expect(
+                vi
+                    .mocked(postService.getByApId)
+                    .mock.calls.map(([apId]) => apId.href),
+            ).toEqual(
+                Array.from(
+                    { length: 10 },
+                    (_, index) =>
+                        `https://mastodon.example/statuses/${index + 1}`,
+                ),
+            );
+            expect(logging.error).not.toHaveBeenCalled();
+        });
+
         it("should import the posts boosted by the hashtag's account", async () => {
             vi.mocked(lookupObject).mockResolvedValue(
                 getHashtagAccount([getBoost(1), getBoost(2)]),
@@ -206,6 +264,40 @@ describe('HashtagPostsImportService', () => {
             await getService('tags.pub').import('ghost');
 
             expect(postService.getByApId).toHaveBeenCalledTimes(3);
+        });
+
+        it('should import the boosts of the first page when the next page cannot be fetched', async () => {
+            fedifyContextFactory = {
+                getFedifyContext: () => ({
+                    documentLoader: vi
+                        .fn()
+                        .mockRejectedValue(new Error('Network down')),
+                }),
+            } as unknown as FedifyContextFactory;
+
+            vi.mocked(lookupObject).mockResolvedValue(
+                new Person({
+                    id: new URL('https://tags.pub/user/ghost'),
+                    outbox: new OrderedCollection({
+                        id: new URL('https://tags.pub/user/ghost/outbox'),
+                        first: new OrderedCollectionPage({
+                            id: new URL('https://tags.pub/user/ghost/outbox/0'),
+                            items: [getBoost(1)],
+                            next: new URL(
+                                'https://tags.pub/user/ghost/outbox/1',
+                            ),
+                        }),
+                    }),
+                }),
+            );
+
+            await getService('tags.pub').import('ghost');
+
+            expect(
+                vi
+                    .mocked(postService.getByApId)
+                    .mock.calls.map(([apId]) => apId.href),
+            ).toEqual(['https://mastodon.example/statuses/1']);
         });
 
         it('should look through at most 2 pages, without fetching the next one', async () => {
