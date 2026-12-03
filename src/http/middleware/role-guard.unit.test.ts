@@ -432,6 +432,21 @@ describe('createRoleMiddleware', () => {
         });
     });
 
+    it('does not retry when the key set URL is not allowed', async () => {
+        fetchMock.mockRejectedValue(new UrlError('Not allowed'));
+
+        const res = await request(signToken(oldKey));
+
+        expect(res.status).toBe(401);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives each attempt at fetching the key set a timeout', async () => {
+        await getRole(signToken(oldKey));
+
+        expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+    });
+
     it('treats requests without an authorization header as Anonymous', async () => {
         const res = await app.request('/test', { headers: { host: HOST } });
 
