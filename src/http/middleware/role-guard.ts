@@ -15,6 +15,7 @@ import {
     type Result,
 } from '@/core/result';
 import { isLocalEnvironment } from '@/helpers/environment';
+import { fetchPublic } from '@/helpers/public-fetch';
 
 export enum GhostRole {
     Anonymous = 'Anonymous',
@@ -109,8 +110,7 @@ async function fetchKeySet(
     retries = 5,
 ): Promise<KeySet | null> {
     try {
-        const jwksResponse = await fetch(jwksURL, {
-            redirect: 'follow',
+        const jwksResponse = await fetchPublic(jwksURL, {
             // Ask any caches in front of the site (i.e. a CDN) for a fresh
             // copy when we're looking for a key the cached copy may not have
             headers: bypassCache ? { 'Cache-Control': 'no-cache' } : {},
