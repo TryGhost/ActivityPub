@@ -4,7 +4,7 @@ import { Note, Person, Update } from '@fedify/vocab';
 
 import type { AccountService } from '@/account/account.service';
 import type { FedifyContext } from '@/app';
-import { ok } from '@/core/result';
+import { error, ok } from '@/core/result';
 import { UpdateHandler } from './update.handler';
 
 describe('UpdateHandler', () => {
@@ -58,6 +58,29 @@ describe('UpdateHandler', () => {
         expect(data.name).toBe('Alice Updated');
         expect(data.bio).toBe('New bio');
         expect(data.username).toBe('alice');
+    });
+
+    it('ignores the update when the account is internal', async () => {
+        accountService.updateAccountByApId.mockResolvedValue(
+            error('account-is-internal'),
+        );
+
+        const update = new Update({
+            id: new URL('https://ghost.example/updates/1'),
+            actor: bobApId,
+            object: new Person({
+                id: bobApId,
+                preferredUsername: 'index',
+                name: 'Bob Updated',
+            }),
+        });
+
+        await expect(handler.handle(ctx, update)).resolves.toBeUndefined();
+
+        expect(ctx.data.logger.debug).toHaveBeenCalledWith(
+            'Update ignored - internal accounts cannot be updated via federation',
+            { apId: bobApId },
+        );
     });
 
     it('does not update the account when the actor differs from the object', async () => {
