@@ -15,3 +15,15 @@ const LOCAL_ENVIRONMENTS = ['development', 'testing'];
 export function isLocalEnvironment(environment: string | undefined): boolean {
     return LOCAL_ENVIRONMENTS.includes(environment || '');
 }
+
+/**
+ * Whether outbound requests may reach private addresses (loopback, link-local,
+ * RFC 1918...). Only local environments may opt in, as their services (e.g.
+ * Wiremock in the e2e tests) live on private addresses.
+ */
+export function allowPrivateAddress(): boolean {
+    return (
+        process.env.ALLOW_PRIVATE_ADDRESS === 'true' &&
+        isLocalEnvironment(process.env.NODE_ENV)
+    );
+}

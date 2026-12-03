@@ -4,7 +4,7 @@ import { validatePublicUrl } from '@fedify/vocab-runtime';
 import type { Logger } from '@logtape/logtape';
 
 import { error, ok, type Result } from '@/core/result';
-import { isLocalEnvironment } from '@/helpers/environment';
+import { allowPrivateAddress } from '@/helpers/environment';
 
 export type DnsResolutionError = { type: 'dns-error'; code: string };
 
@@ -31,13 +31,6 @@ const DNS_NO_RECORD_CODES = new Set(['ENOTFOUND', 'ENODATA']);
  *
  * @see https://atproto.com/specs/handle
  */
-function allowPrivateAddress() {
-    return (
-        process.env.ALLOW_PRIVATE_ADDRESS === 'true' &&
-        isLocalEnvironment(process.env.NODE_ENV)
-    );
-}
-
 export class AtprotoHandleResolver {
     constructor(private readonly logger: Logger) {}
 

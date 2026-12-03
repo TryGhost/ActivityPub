@@ -49,7 +49,7 @@ import { FeedService } from '@/feed/feed.service';
 import { FeedUpdateService } from '@/feed/feed-update.service';
 import { FlagService } from '@/flag/flag.service';
 import { GhostPostService } from '@/ghost/ghost-post.service';
-import { isLocalEnvironment } from '@/helpers/environment';
+import { allowPrivateAddress, isLocalEnvironment } from '@/helpers/environment';
 import { getSiteSettings } from '@/helpers/ghost';
 import { AccountController } from '@/http/api/account.controller';
 import { AtprotoDidController } from '@/http/api/atproto-did.controller';
@@ -319,9 +319,7 @@ export function registerDependencies(
                 skipSignatureVerification:
                     process.env.SKIP_SIGNATURE_VERIFICATION === 'true' &&
                     isLocalEnvironment(process.env.NODE_ENV),
-                allowPrivateAddress:
-                    process.env.ALLOW_PRIVATE_ADDRESS === 'true' &&
-                    isLocalEnvironment(process.env.NODE_ENV),
+                allowPrivateAddress: allowPrivateAddress(),
                 firstKnock: 'draft-cavage-http-signatures-12',
             });
         }).singleton(),

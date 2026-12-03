@@ -11,7 +11,7 @@ import { lookupWebFinger, type ResourceDescriptor } from '@fedify/webfinger';
 import { normalizeWebfingerHost } from '@/account/utils';
 import type { FedifyContext } from '@/app';
 import { error, ok, type Result } from '@/core/result';
-import { isLocalEnvironment } from '@/helpers/environment';
+import { allowPrivateAddress } from '@/helpers/environment';
 
 type LookupError = 'no-links-found' | 'no-self-link' | 'lookup-error';
 
@@ -31,9 +31,7 @@ const WEBFINGER_LOOKUP_TIMEOUT_MS = 5000;
 
 function getWebFingerLookupOptions() {
     return {
-        allowPrivateAddress:
-            process.env.ALLOW_PRIVATE_ADDRESS === 'true' &&
-            isLocalEnvironment(process.env.NODE_ENV),
+        allowPrivateAddress: allowPrivateAddress(),
         signal: AbortSignal.timeout(WEBFINGER_LOOKUP_TIMEOUT_MS),
     };
 }
