@@ -16,6 +16,7 @@ import {
 import type { Account } from '@/account/account.entity';
 import { getAccountHandleHost } from '@/account/utils';
 import type { FedifyContext } from '@/app';
+import { ACTOR_DEFAULT_HANDLE } from '@/constants';
 import { type Post, PostType } from '@/post/post.entity';
 
 // Fedify authenticates the activity's actor ID, not the identity returned by
@@ -174,4 +175,25 @@ export async function buildAnnounceActivityForPost(
     });
 
     return announce;
+}
+
+export function ignoreOwnActivities<A extends Activity, R>(
+    fn: (ctx: FedifyContext, activity: A) => Promise<R>,
+) {
+    return async (ctx: FedifyContext, activity: A): Promise<R | undefined> => {
+        const ownActorId = ctx.getActorUri(ACTOR_DEFAULT_HANDLE);
+        const sentByRecipient = activity.actorIds.some(
+            (actorId) => actorId.href === ownActorId.href,
+        );
+
+        if (sentByRecipient) {
+            ctx.data.logger.info(
+                'Ignoring inbox activity {activityId} as its actor is the receiving account',
+                { activityId: activity.id?.href },
+            );
+            return;
+        }
+
+        return fn(ctx, activity);
+    };
 }

@@ -1,11 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import {
+    type Activity,
     Announce,
     Article,
     Create,
     Delete,
     Note as FedifyNote,
+    Follow,
+    Like,
     Update,
 } from '@fedify/vocab';
 
@@ -16,6 +19,7 @@ import {
     buildCreateActivityAndObjectFromPost,
     buildUpdateActivityAndObjectFromPost,
     getInboxActor,
+    ignoreOwnActivities,
 } from '@/helpers/activitypub/activity';
 import { Audience, Post, PostType } from '@/post/post.entity';
 import {
@@ -447,5 +451,78 @@ describe('getInboxActor', () => {
 
         expect(actor).toBeNull();
         expect(ctx.documentLoader).not.toHaveBeenCalled();
+    });
+});
+
+describe('ignoreOwnActivities', () => {
+    const ourApId = new URL(
+        'https://site.example/.ghost/activitypub/users/index',
+    );
+    const aliceApId = new URL('https://remote.example/users/alice');
+
+    let ctx: FedifyContext;
+    let logger: { info: ReturnType<typeof vi.fn> };
+    let handler: Mock<
+        (ctx: FedifyContext, activity: Activity) => Promise<string>
+    >;
+
+    beforeEach(() => {
+        logger = { info: vi.fn() };
+        handler = vi.fn().mockResolvedValue('handled') as typeof handler;
+        ctx = {
+            data: { logger },
+            getActorUri: () => ourApId,
+        } as unknown as FedifyContext;
+    });
+
+    it('passes an activity from another account to the handler', async () => {
+        const follow = new Follow({
+            id: new URL('https://remote.example/follows/1'),
+            actor: aliceApId,
+            object: ourApId,
+        });
+
+        const result = await ignoreOwnActivities(handler)(ctx, follow);
+
+        expect(handler).toHaveBeenCalledWith(ctx, follow);
+        expect(result).toBe('handled');
+        expect(logger.info).not.toHaveBeenCalled();
+    });
+
+    it('ignores an activity whose actor is the receiving account', async () => {
+        const like = new Like({
+            id: new URL('https://site.example/.ghost/activitypub/like/1'),
+            actor: ourApId,
+            object: new URL('https://remote.example/notes/1'),
+        });
+
+        const result = await ignoreOwnActivities(handler)(ctx, like);
+
+        expect(handler).not.toHaveBeenCalled();
+        expect(result).toBeUndefined();
+        expect(logger.info).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores an activity when any of its actors is the receiving account', async () => {
+        const like = new Like({
+            id: new URL('https://site.example/.ghost/activitypub/like/2'),
+            actors: [aliceApId, ourApId],
+            object: new URL('https://remote.example/notes/1'),
+        });
+
+        await ignoreOwnActivities(handler)(ctx, like);
+
+        expect(handler).not.toHaveBeenCalled();
+    });
+
+    it('passes an activity without an actor to the handler', async () => {
+        const follow = new Follow({
+            id: new URL('https://remote.example/follows/2'),
+            object: ourApId,
+        });
+
+        await ignoreOwnActivities(handler)(ctx, follow);
+
+        expect(handler).toHaveBeenCalledWith(ctx, follow);
     });
 });
