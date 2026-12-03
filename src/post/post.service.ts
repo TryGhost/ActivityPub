@@ -19,7 +19,7 @@ import {
     ok,
     type Result,
 } from '@/core/result';
-import { parseURL } from '@/core/url';
+import { parseHttpURL, parseURL } from '@/core/url';
 import {
     getLikeCountFromRemote,
     getRepostCountFromRemote,
@@ -173,7 +173,10 @@ export class PostService {
             identifier: 'index',
         });
 
-        const foundObject = await lookupObject(id, { documentLoader });
+        const foundObject = await lookupObject(id, {
+            documentLoader,
+            crossOrigin: 'ignore',
+        });
 
         // If foundObject is null - we could not find anything for this URL
         // Error because could be upstream server issues and we want a retry
@@ -193,17 +196,37 @@ export class PostService {
         const type =
             foundObject instanceof Note ? PostType.Note : PostType.Article;
 
-        // We're also unable to handle objects without an author
-        if (!foundObject.attributionId) {
+        const objectId = parseHttpURL(foundObject.id);
+        if (!objectId) {
+            return error('not-a-post');
+        }
+
+        // Fedify checks the object ID against the fetched document's origin.
+        const attributionId = foundObject.attributionId;
+        if (
+            !attributionId ||
+            attributionId.protocol !== objectId.protocol ||
+            attributionId.origin !== objectId.origin
+        ) {
             return error('missing-author');
         }
 
-        const author = await this.accountService.getByApId(
-            foundObject.attributionId,
-        );
+        const author = await this.accountService.getByApId(attributionId);
 
-        if (author === null) {
+        // Only local publishing paths may create posts under internal accounts.
+        if (
+            !author ||
+            author.isInternal ||
+            author.apId.protocol !== objectId.protocol ||
+            author.apId.origin !== objectId.origin
+        ) {
             return error('missing-author');
+        }
+
+        // The lookup URL may be an alias of an already stored post.
+        const canonicalPost = await this.postRepository.getByApId(objectId);
+        if (canonicalPost) {
+            return ok(canonicalPost);
         }
 
         let inReplyTo = null;
@@ -249,8 +272,8 @@ export class PostService {
             content: foundObject.content?.toString(),
             imageUrl: foundObject.imageId,
             publishedAt: new Date(foundObject.published?.toString() || ''),
-            url: foundObject.url instanceof URL ? foundObject.url : id,
-            apId: id,
+            url: foundObject.url instanceof URL ? foundObject.url : objectId,
+            apId: objectId,
             inReplyTo,
             mentions,
             attachments: await this.getPostAttachments(foundObject),

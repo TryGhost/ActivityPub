@@ -1,17 +1,107 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { lookupObject, Note } from '@fedify/vocab';
 import type { Logger } from '@logtape/logtape';
 
 import type { Account } from '@/account/account.entity';
 import type { AccountService } from '@/account/account.service';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
-import { error, ok } from '@/core/result';
+import { error, getValue, isError, ok } from '@/core/result';
 import type { ModerationService } from '@/moderation/moderation.service';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostService } from '@/post/post.service';
 import type { ImageStorageService } from '@/storage/image-storage.service';
 
+vi.mock('@fedify/vocab', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@fedify/vocab')>()),
+    lookupObject: vi.fn(),
+}));
+
 describe('PostService', () => {
+    describe('remote post import', () => {
+        const objectId = new URL('https://posts.example.invalid/notes/1');
+        const authorId = new URL('/users/author', objectId);
+
+        function setup(apId: URL, isInternal: boolean, noteId?: URL) {
+            const repository = {
+                getByApId: vi.fn().mockResolvedValue(null),
+                save: vi.fn(),
+            };
+            const author = { apId, isInternal };
+            const accounts = {
+                getByApId: vi.fn().mockResolvedValue(author),
+            };
+            const contextFactory = {
+                getFedifyContext: () => ({ getDocumentLoader: vi.fn() }),
+            };
+            vi.mocked(lookupObject).mockResolvedValueOnce(
+                new Note({ id: noteId, attribution: apId }),
+            );
+            const service = new PostService(
+                repository as unknown as KnexPostRepository,
+                accounts as unknown as AccountService,
+                contextFactory as unknown as FedifyContextFactory,
+                {} as ImageStorageService,
+                {} as ModerationService,
+                {} as Logger,
+            );
+
+            return { service, repository, accounts, author };
+        }
+
+        it.each([
+            ['internal author on the same origin', authorId, true],
+            [
+                'external author on a different origin',
+                new URL('https://posts.example.invalid:8443/users/author'),
+                false,
+            ],
+        ] as const)(
+            'does not save a post for an %s',
+            async (_label, apId, isInternal) => {
+                const { service, repository } = setup(
+                    apId,
+                    isInternal,
+                    objectId,
+                );
+
+                const result = await service.getByApId(objectId);
+
+                expect(repository.save).not.toHaveBeenCalled();
+                expect(result).toEqual(error('missing-author'));
+            },
+        );
+
+        it('does not import a post without an object ID', async () => {
+            const { service, repository, accounts } = setup(authorId, false);
+
+            const result = await service.getByApId(objectId);
+
+            expect(repository.save).not.toHaveBeenCalled();
+            expect(accounts.getByApId).not.toHaveBeenCalled();
+            expect(result).toEqual(error('not-a-post'));
+        });
+
+        it('saves an external post under its object ID, not the lookup URL', async () => {
+            const { service, repository, author } = setup(
+                authorId,
+                false,
+                objectId,
+            );
+            const lookupUrl = new URL('/lookup/1', objectId);
+
+            const result = await service.getByApId(lookupUrl);
+            if (isError(result)) {
+                throw new Error('Expected the external post to be imported');
+            }
+            const post = getValue(result);
+
+            expect(post.apId).toEqual(objectId);
+            expect(post.author).toBe(author);
+            expect(repository.save).toHaveBeenCalledExactlyOnceWith(post);
+        });
+    });
+
     it('should not save a note when any of its images fails verification', async () => {
         const goodImageUrl = new URL('https://example.com/good.jpg');
         const badImageUrl = new URL('https://example.com/missing.jpg');

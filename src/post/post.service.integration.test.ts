@@ -710,7 +710,9 @@ describe('PostService', () => {
 
     describe('getByApId', () => {
         it('should handle attachments correctly for incoming posts with Image type attachment', async () => {
-            const author = await fixtureManager.createExternalAccount();
+            const author = await fixtureManager.createExternalAccount(
+                'https://example.com/',
+            );
             const attachmentUrl = new URL('https://example.com/image.jpg');
 
             vi.mocked(lookupObject).mockResolvedValue(
@@ -744,7 +746,9 @@ describe('PostService', () => {
         });
 
         it('should persist sensitive flag for incoming sensitive posts', async () => {
-            const author = await fixtureManager.createExternalAccount();
+            const author = await fixtureManager.createExternalAccount(
+                'https://example.com/',
+            );
             const apId = new URL('https://example.com/post/sensitive');
 
             vi.mocked(lookupObject).mockResolvedValue(
@@ -771,7 +775,9 @@ describe('PostService', () => {
         });
 
         it('treats the summary as a content warning for sensitive posts', async () => {
-            const author = await fixtureManager.createExternalAccount();
+            const author = await fixtureManager.createExternalAccount(
+                'https://example.com/',
+            );
             const apId = new URL('https://example.com/post/sensitive-cw');
 
             vi.mocked(lookupObject).mockResolvedValue(
@@ -801,7 +807,9 @@ describe('PostService', () => {
         });
 
         it('should persist sensitive flag for incoming sensitive articles', async () => {
-            const author = await fixtureManager.createExternalAccount();
+            const author = await fixtureManager.createExternalAccount(
+                'https://example.com/',
+            );
             const apId = new URL('https://example.com/articles/sensitive');
 
             vi.mocked(lookupObject).mockResolvedValue(
@@ -826,7 +834,9 @@ describe('PostService', () => {
         });
 
         it('should default incoming posts to not sensitive', async () => {
-            const author = await fixtureManager.createExternalAccount();
+            const author = await fixtureManager.createExternalAccount(
+                'https://example.com/',
+            );
             const apId = new URL('https://example.com/post/not-sensitive');
 
             vi.mocked(lookupObject).mockResolvedValue(
@@ -849,7 +859,9 @@ describe('PostService', () => {
         });
 
         it('should handle attachments correctly for incoming posts with Document type attachment', async () => {
-            const author = await fixtureManager.createExternalAccount();
+            const author = await fixtureManager.createExternalAccount(
+                'https://example.com/',
+            );
             const attachmentUrl = new URL('https://example.com/image.jpg');
 
             vi.mocked(lookupObject).mockResolvedValue(
@@ -885,7 +897,9 @@ describe('PostService', () => {
         });
 
         it('should handle attachments correctly for incoming posts with multiple urls', async () => {
-            const author = await fixtureManager.createExternalAccount();
+            const author = await fixtureManager.createExternalAccount(
+                'https://example.com/',
+            );
 
             vi.mocked(lookupObject).mockResolvedValue(
                 new Note({
@@ -936,7 +950,7 @@ describe('PostService', () => {
             const mentionedAccount =
                 await fixtureManager.createExternalAccount();
 
-            const apId = new URL('https://blahblah.com/post/1');
+            const apId = new URL('/post/1', authorAccount.apId);
 
             vi.mocked(lookupObject).mockResolvedValue(
                 new Note({
@@ -982,7 +996,7 @@ describe('PostService', () => {
             const unknownAccountUrl = new URL(
                 'https://unknown.example.com/users/ghost',
             );
-            const apId = new URL('https://blahblah.com/post/2');
+            const apId = new URL('/post/2', authorAccount.apId);
 
             vi.mocked(lookupObject).mockResolvedValue(
                 new Note({
