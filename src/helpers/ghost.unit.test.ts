@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { UrlError } from '@fedify/vocab-runtime';
+
 import { getSiteSettings } from '@/helpers/ghost';
+import { redirectingFetch } from '@/test/redirecting-fetch';
+
+vi.mock('@fedify/vocab-runtime', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@fedify/vocab-runtime')>()),
+    validatePublicUrl: vi.fn(async (url: string) => {
+        if (new URL(url).hostname === '10.0.0.1') {
+            throw new UrlError(`Invalid or private address: ${url}`);
+        }
+    }),
+}));
 
 describe('getSiteSettings', () => {
     const host = 'example.com';
@@ -11,6 +23,7 @@ describe('getSiteSettings', () => {
 
     afterEach(() => {
         vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
     });
 
     function serve(settings: unknown) {
@@ -188,5 +201,20 @@ describe('getSiteSettings', () => {
                 url: null,
             },
         });
+    });
+
+    it('does not follow a redirect to a non-public address', async () => {
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.stubEnv('ALLOW_PRIVATE_ADDRESS', 'false');
+        const nonPublicUrl = 'http://10.0.0.1/';
+        const network = redirectingFetch(
+            `https://${host}/ghost/api/admin/site/`,
+            nonPublicUrl,
+            { site: { title: 'redirected' } },
+        );
+        vi.mocked(fetch).mockImplementation(network.fetch);
+
+        await expect(getSiteSettings(host)).rejects.toThrow(UrlError);
+        expect(network.requested).not.toContain(nonPublicUrl);
     });
 });
