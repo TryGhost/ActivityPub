@@ -6,14 +6,6 @@ import { waitForAPObjectInFeed } from '../support/feed.js';
 import { createActivity, createObject } from '../support/fixtures.js';
 import { waitForRequest } from '../support/request.js';
 import { parseActivityString } from '../support/steps.js';
-import { getGhostWiremock } from '../support/wiremock.js';
-
-Given('the site has a tag page for {string}', async (tag) => {
-    await getGhostWiremock().register(
-        { method: 'HEAD', endpoint: `/tag/${tag}/` },
-        { status: 200 },
-    );
-});
 
 Given(
     'a {string} Activity {string} by {string} with the hashtag {string}',

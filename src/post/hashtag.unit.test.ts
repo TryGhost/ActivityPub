@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    getHashtagPageUrl,
     getHashtagServiceHandle,
-    getHashtagUrl,
     normalizeHashtag,
     normalizeHashtags,
 } from '@/post/hashtag';
@@ -47,14 +47,27 @@ describe('normalizeHashtags', () => {
     });
 });
 
-describe('getHashtagUrl', () => {
-    it('should return the tag archive URL for the hashtag', () => {
-        expect(
-            getHashtagUrl(new URL('https://example.com'), 'GhostCMS').href,
-        ).toBe('https://example.com/tag/ghostcms/');
-        expect(
-            getHashtagUrl(new URL('https://example.com/blog/'), 'café').href,
-        ).toBe('https://example.com/blog/tag/caf%C3%A9/');
+describe('getHashtagPageUrl', () => {
+    it('should return the tags.pub page for the hashtag', () => {
+        expect(getHashtagPageUrl('coffee')?.href).toBe(
+            'https://tags.pub/profile/coffee',
+        );
+    });
+
+    it('should fold the name the way tags.pub does', () => {
+        expect(getHashtagPageUrl('Café_Culture')?.href).toBe(
+            'https://tags.pub/profile/cafeculture',
+        );
+        expect(getHashtagPageUrl('ＧＨＯＳＴ')?.href).toBe(
+            'https://tags.pub/profile/ghost',
+        );
+        expect(getHashtagPageUrl('Кофе')?.href).toBe(
+            'https://tags.pub/profile/kofe',
+        );
+    });
+
+    it('should return null if nothing is left after folding', () => {
+        expect(getHashtagPageUrl('_')).toBeNull();
     });
 });
 

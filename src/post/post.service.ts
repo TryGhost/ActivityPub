@@ -39,7 +39,6 @@ import {
     type PostUpdateParams,
 } from '@/post/post.entity';
 import type { KnexPostRepository, Outbox } from '@/post/post.repository.knex';
-import type { TagPageService } from '@/post/tag-page.service';
 import type { VerificationError } from '@/storage/adapters/storage-adapter';
 import type { ImageStorageService } from '@/storage/image-storage.service';
 
@@ -69,7 +68,6 @@ export class PostService {
         private readonly imageStorageService: ImageStorageService,
         private readonly moderationService: ModerationService,
         private readonly logger: Logger,
-        private readonly tagPageService: TagPageService,
     ) {}
 
     /**
@@ -344,17 +342,6 @@ export class PostService {
         return processedMentions;
     }
 
-    /**
-     * Get the hashtags in a note's content that have a tag page on the
-     * account's site, so they can be linked to it
-     */
-    private getLinkedHashtags(account: Account, content: string) {
-        return this.tagPageService.getHashtagsWithTagPage(
-            account.url,
-            Post.getNoteHashtags(content),
-        );
-    }
-
     async createNote(
         account: Account,
         content: string,
@@ -369,18 +356,9 @@ export class PostService {
             }
         }
 
-        const [mentions, linkedHashtags] = await Promise.all([
-            this.getMentionsFromContent(content),
-            this.getLinkedHashtags(account, content),
-        ]);
+        const mentions = await this.getMentionsFromContent(content);
 
-        const post = Post.createNote(
-            account,
-            content,
-            images,
-            mentions,
-            linkedHashtags,
-        );
+        const post = Post.createNote(account, content, images, mentions);
 
         await this.postRepository.save(post);
 
@@ -404,10 +382,7 @@ export class PostService {
             }
         }
 
-        const [mentions, linkedHashtags] = await Promise.all([
-            this.getMentionsFromContent(content),
-            this.getLinkedHashtags(account, content),
-        ]);
+        const mentions = await this.getMentionsFromContent(content);
 
         const inReplyToResult = await this.getByApId(inReplyToId);
 
@@ -432,7 +407,6 @@ export class PostService {
             inReplyTo,
             images,
             mentions,
-            linkedHashtags,
         );
 
         await this.postRepository.save(post);

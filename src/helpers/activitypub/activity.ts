@@ -15,14 +15,15 @@ import {
 import type { Account } from '@/account/account.entity';
 import { getAccountHandleHost } from '@/account/utils';
 import type { FedifyContext } from '@/app';
+import { getHashtagPageUrl } from '@/post/hashtag';
 import { getPublishedHashtags, type Post, PostType } from '@/post/post.entity';
 
 export function getHashtagsForPost(post: Post): Hashtag[] {
     return getPublishedHashtags(post).map(
-        (hashtag) =>
+        (name) =>
             new Hashtag({
-                name: `#${hashtag.name}`,
-                href: hashtag.href ?? undefined,
+                name: `#${name}`,
+                href: getHashtagPageUrl(name) ?? undefined,
             }),
     );
 }
