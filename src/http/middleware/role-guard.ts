@@ -1,6 +1,7 @@
 import { createPublicKey, type webcrypto } from 'node:crypto';
 
 import type { KvKey, KvStore } from '@fedify/fedify';
+import { UrlError } from '@fedify/vocab-runtime';
 import type { Logger } from '@logtape/logtape';
 import type { Context as HonoContext, Next } from 'hono';
 import jwt from 'jsonwebtoken';
@@ -15,6 +16,7 @@ import {
     type Result,
 } from '@/core/result';
 import { isLocalEnvironment } from '@/helpers/environment';
+import { publicFetch } from '@/helpers/public-fetch';
 
 export enum GhostRole {
     Anonymous = 'Anonymous',
@@ -45,6 +47,11 @@ const DEFAULT_KEY_SET_TTL = Temporal.Duration.from({ hours: 1 });
  * signed with a key we don't know about
  */
 const DEFAULT_REFETCH_COOLDOWN_MS = 30_000;
+
+/**
+ * How long a single attempt at fetching a site's key set may take
+ */
+const KEY_SET_FETCH_TIMEOUT_MS = 5_000;
 
 export type JWK = webcrypto.JsonWebKey & {
     kid?: string;
@@ -109,11 +116,11 @@ async function fetchKeySet(
     retries = 5,
 ): Promise<KeySet | null> {
     try {
-        const jwksResponse = await fetch(jwksURL, {
-            redirect: 'follow',
+        const jwksResponse = await publicFetch(jwksURL, {
             // Ask any caches in front of the site (i.e. a CDN) for a fresh
             // copy when we're looking for a key the cached copy may not have
             headers: bypassCache ? { 'Cache-Control': 'no-cache' } : {},
+            signal: AbortSignal.timeout(KEY_SET_FETCH_TIMEOUT_MS),
         });
 
         if (!jwksResponse.ok) {
@@ -141,8 +148,11 @@ async function fetchKeySet(
         });
 
         return keySet;
-    } catch (_err) {
-        if (retries === 0) {
+    } catch (err) {
+        const isDisallowedUrl =
+            err instanceof UrlError && err.reason === 'disallowed';
+
+        if (retries === 0 || isDisallowedUrl) {
             return null;
         }
         await sleep(100);

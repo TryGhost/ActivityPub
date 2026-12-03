@@ -21,6 +21,10 @@ vi.mock('@fedify/vocab', async () => {
     };
 });
 
+vi.mock('@/helpers/public-fetch', () => ({
+    publicFetch: (input: URL, init?: RequestInit) => fetch(input, init),
+}));
+
 vi.mock('@/lookup-helpers', () => ({
     lookupActorProfile: vi.fn(),
     lookupObject: vi.fn(),
@@ -108,7 +112,9 @@ describe('AccountService', () => {
                     'https://example.com/.well-known/webfinger?resource=acct%3Aindex%40example.com',
                 ),
                 expect.objectContaining({
-                    redirect: 'follow',
+                    headers: {
+                        accept: 'application/jrd+json, application/json',
+                    },
                 }),
             );
         });

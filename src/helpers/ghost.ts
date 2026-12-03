@@ -1,5 +1,7 @@
 import ky from 'ky';
 
+import { publicFetch } from '@/helpers/public-fetch';
+
 export type SiteSettings = {
     site: {
         description: string | null;
@@ -13,7 +15,7 @@ export type SiteSettings = {
 
 export async function getSiteSettings(host: string): Promise<SiteSettings> {
     const settings = await ky
-        .get(`https://${host}/ghost/api/admin/site/`)
+        .get(`https://${host}/ghost/api/admin/site/`, { fetch: publicFetch })
         .json<Partial<SiteSettings>>();
 
     const normalizedHost = host.replace(/^www\./, '');

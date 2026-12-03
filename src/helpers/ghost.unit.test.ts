@@ -5,6 +5,7 @@ import ky, { type ResponsePromise } from 'ky';
 vi.mock('ky');
 
 import { getSiteSettings } from '@/helpers/ghost';
+import { publicFetch } from '@/helpers/public-fetch';
 
 describe('getSiteSettings', () => {
     const host = 'example.com';
@@ -31,6 +32,7 @@ describe('getSiteSettings', () => {
         expect(ky.get).toHaveBeenCalledTimes(1);
         expect(ky.get).toHaveBeenCalledWith(
             `https://${host}/ghost/api/admin/site/`,
+            { fetch: publicFetch },
         );
     });
 

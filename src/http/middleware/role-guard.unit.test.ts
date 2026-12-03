@@ -16,12 +16,17 @@ import type {
     KvStoreListEntry,
     KvStoreSetOptions,
 } from '@fedify/fedify';
+import { UrlError } from '@fedify/vocab-runtime';
 import type { Logger } from '@logtape/logtape';
 import { Hono } from 'hono';
 import jwt from 'jsonwebtoken';
 
 import type { HonoContextVariables } from '@/app';
 import { createRoleMiddleware, type JWK } from '@/http/middleware/role-guard';
+
+vi.mock('@/helpers/public-fetch', () => ({
+    publicFetch: (input: URL, init?: RequestInit) => fetch(input, init),
+}));
 
 type TestKey = {
     kid: string;
@@ -381,6 +386,21 @@ describe('createRoleMiddleware', () => {
             'JWKS_MISSING',
         );
         expect(fetchMock).toHaveBeenCalledTimes(6);
+    });
+
+    it('does not retry when the key set URL is not allowed', async () => {
+        fetchMock.mockRejectedValue(new UrlError('Invalid or private address'));
+
+        const res = await request(signToken(oldKey));
+
+        expect(res.status).toBe(401);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives each attempt at fetching the key set a timeout', async () => {
+        await getRole(signToken(oldKey));
+
+        expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
     });
 
     it('treats requests without an authorization header as Anonymous', async () => {
