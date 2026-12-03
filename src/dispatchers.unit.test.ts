@@ -1766,6 +1766,7 @@ describe('dispatchers', () => {
                     )
                         ? { type: 'object', class: Follow }
                         : null,
+                getActorUri: () => ghostUserUrl,
                 data: {
                     logger: { info: vi.fn(), debug: vi.fn(), error: vi.fn() },
                     globaldb: {
@@ -1905,6 +1906,34 @@ describe('dispatchers', () => {
                     options?.exact
                         ? (error('invalid-data') as never)
                         : ok(otherActorAccount),
+            );
+
+            const handler = createAcceptHandler(
+                mockAccountService,
+                mockModerationService,
+            );
+            await handler(acceptCtx, acceptFrom(aliceUrl, sentFollowId));
+
+            expect(mockAccountService.followAccount).not.toHaveBeenCalled();
+        });
+
+        it('ignores an Accept of a Follow whose actor is the account of another site', async () => {
+            const otherSiteUserUrl = new URL(
+                'https://other-site.example/.ghost/activitypub/users/index',
+            );
+            const otherSiteAccount = { id: 2, isInternal: true } as Account;
+            vi.mocked(mockAccountService.getByApId).mockImplementation(
+                async (apId: URL) =>
+                    apId.href === otherSiteUserUrl.href
+                        ? otherSiteAccount
+                        : null,
+            );
+            await storeFollow(
+                new Follow({
+                    id: sentFollowId,
+                    actor: otherSiteUserUrl,
+                    object: aliceUrl,
+                }),
             );
 
             const handler = createAcceptHandler(
