@@ -26,7 +26,10 @@ import type { AccountService } from '@/account/account.service';
 import type { AccountMoveService } from '@/account/account-move.service';
 import type { FollowersService } from '@/activitypub/followers.service';
 import type { FedifyContext, FedifyRequestContext } from '@/app';
-import { ACTIVITYPUB_COLLECTION_PAGE_SIZE } from '@/constants';
+import {
+    ACTIVITYPUB_COLLECTION_PAGE_SIZE,
+    ACTOR_DEFAULT_HANDLE,
+} from '@/constants';
 import { exhaustiveCheck, getError, getValue, isError } from '@/core/result';
 import {
     buildAnnounceActivityForPost,
@@ -266,6 +269,15 @@ export function createAcceptHandler(
 
         if (!follow.actorId) {
             ctx.data.logger.debug('Follow actor missing, exit early');
+            return;
+        }
+
+        if (
+            follow.actorId.href !== ctx.getActorUri(ACTOR_DEFAULT_HANDLE).href
+        ) {
+            ctx.data.logger.debug(
+                'Follow was not sent by this site, exit early',
+            );
             return;
         }
 
