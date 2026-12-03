@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { exportJwk } from '@fedify/fedify';
-import { Accept, Announce, Follow, Person, Undo } from '@fedify/vocab';
+import { Accept, Announce, Create, Follow, Person, Undo } from '@fedify/vocab';
 
 import type { Account, AccountEntity } from '@/account/account.entity';
 import type { AccountService } from '@/account/account.service';
@@ -140,7 +140,13 @@ describe('dispatchers', () => {
             vi.mocked(
                 mockPostServiceForOutbox.getOutboxForAccount,
             ).mockResolvedValue({
-                items: [{ post: mockPost, type: OutboxType.Original }],
+                items: [
+                    {
+                        post: mockPost,
+                        type: OutboxType.Original,
+                        inReplyTo: null,
+                    },
+                ],
                 nextCursor: null,
             });
         });
@@ -151,8 +157,16 @@ describe('dispatchers', () => {
                 mockPostServiceForOutbox.getOutboxForAccount,
             ).mockResolvedValue({
                 items: [
-                    { post: mockPost, type: OutboxType.Original },
-                    { post: mockPost, type: OutboxType.Original },
+                    {
+                        post: mockPost,
+                        type: OutboxType.Original,
+                        inReplyTo: null,
+                    },
+                    {
+                        post: mockPost,
+                        type: OutboxType.Original,
+                        inReplyTo: null,
+                    },
                 ],
                 nextCursor: nextCursor,
             });
@@ -229,7 +243,13 @@ describe('dispatchers', () => {
             vi.mocked(
                 mockPostServiceForOutbox.getOutboxForAccount,
             ).mockResolvedValue({
-                items: [{ post: mockPost, type: OutboxType.Original }],
+                items: [
+                    {
+                        post: mockPost,
+                        type: OutboxType.Original,
+                        inReplyTo: null,
+                    },
+                ],
                 nextCursor: null,
             });
 
@@ -292,7 +312,13 @@ describe('dispatchers', () => {
             vi.mocked(
                 mockPostServiceForOutbox.getOutboxForAccount,
             ).mockResolvedValue({
-                items: [{ post: originalPost, type: OutboxType.Original }],
+                items: [
+                    {
+                        post: originalPost,
+                        type: OutboxType.Original,
+                        inReplyTo: null,
+                    },
+                ],
                 nextCursor: null,
             });
 
@@ -343,7 +369,11 @@ describe('dispatchers', () => {
                 mockPostServiceForOutbox.getOutboxForAccount,
             ).mockResolvedValue({
                 items: [
-                    { post: postWithDifferentAuthor, type: OutboxType.Repost },
+                    {
+                        post: postWithDifferentAuthor,
+                        type: OutboxType.Repost,
+                        inReplyTo: null,
+                    },
                 ],
                 nextCursor: null,
             });
@@ -367,6 +397,58 @@ describe('dispatchers', () => {
             expect(result.items).toHaveLength(1);
             // The result should be an Announce activity
             expect(result.items[0]).toBeDefined();
+        });
+
+        it('returns a create activity naming the parent for replies', async () => {
+            const parentApId = new URL('https://other.example/post/1');
+            const reply = Post.createFromData(
+                {
+                    ...mockAccount,
+                    apFollowers: new URL(
+                        'https://example.com/user/testuser/followers',
+                    ),
+                } as AccountEntity,
+                {
+                    type: PostType.Note,
+                    content: 'A reply',
+                    apId: new URL('https://example.com/note/1'),
+                    url: new URL('https://example.com/note/1'),
+                },
+            );
+
+            vi.mocked(
+                mockPostServiceForOutbox.getOutboxForAccount,
+            ).mockResolvedValue({
+                items: [
+                    {
+                        post: reply,
+                        type: OutboxType.Reply,
+                        inReplyTo: parentApId,
+                    },
+                ],
+                nextCursor: null,
+            });
+
+            vi.mocked(
+                mockHostDataContextLoaderForOutbox.loadDataForHost,
+            ).mockResolvedValue(
+                ok({
+                    site: mockSite,
+                    account: mockAccount,
+                }),
+            );
+
+            const dispatcher = createOutboxDispatcher(
+                mockPostServiceForOutbox,
+                mockHostDataContextLoaderForOutbox,
+            );
+
+            const result = await dispatcher(outboxCtx, 'test-handle', cursor);
+
+            expect(result.items).toHaveLength(1);
+            expect(result.items[0]).toBeInstanceOf(Create);
+            const object = await (result.items[0] as Create).getObject();
+            expect(object?.replyTargetId).toEqual(parentApId);
         });
     });
 

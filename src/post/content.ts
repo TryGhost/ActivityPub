@@ -1,7 +1,7 @@
 import { htmlToText } from 'html-to-text';
 import linkifyHtml from 'linkify-html';
 import { find as findLinks } from 'linkifyjs';
-import { parse } from 'node-html-parser';
+import { parse, TextNode } from 'node-html-parser';
 
 import { HANDLE_REGEX } from '@/constants';
 import { normalizePlainText } from '@/helpers/html';
@@ -25,21 +25,31 @@ export const PAID_CONTENT_PREVIEW_HTML = (url: URL) =>
     `<div class="gh-paid-content-notice"><h3>This post is for subscribers only</h3><p>Become a member to get access to all content</p><a class="gh-paid-content-cta" href="${url.href}#/portal/signup">Subscribe now</a></div>`;
 
 /**
- * Matches hashtags in plain text, which may have been HTML escaped.
+ * Matches hashtags in decoded text.
  *
  * The `#` must be at the start of the text or follow a character that can't be
- * part of a word, URL path or HTML entity, so `/#anchor`, `page#anchor` and
- * `&#x27;` are not treated as hashtags. The lookbehind covers `/` and `&`
- * once they have been escaped.
+ * part of a word or URL path, so `/#anchor`, `page#anchor` and `Q&#tag` are not
+ * treated as hashtags.
  */
 const HASHTAG_IN_TEXT_REGEX =
-    /(^|[^\p{L}\p{M}\p{N}_&/#])(?<!&#x2F;|&amp;)#([\p{L}\p{M}\p{N}_]+)/gu;
+    /(^|[^\p{L}\p{M}\p{N}_&/#])#([\p{L}\p{M}\p{N}_]+)/gu;
+
+/**
+ * Matches the attributes of an HTML tag up to its closing `>`. Quoted attribute
+ * values are skipped as a whole, so a `>` inside of them doesn't end the tag.
+ */
+const TAG_BODY = `(?:"[^"]*"|'[^']*'|[^>"'])*>`;
 
 /**
  * Matches anchors and other HTML tags so that hashtags are only found in text
- * outside of links.
+ * outside of links and tag attributes.
  */
-const ANCHOR_OR_TAG_REGEX = /(<a\b[^>]*>[\s\S]*?<\/a>|<[^>]+>)/gi;
+const ANCHOR_OR_TAG_REGEX = new RegExp(
+    `(<a\\b${TAG_BODY}[\\s\\S]*?</a>|<[a-z/!?]${TAG_BODY})`,
+    'gi',
+);
+
+const TAG_REGEX = new RegExp(`<[a-z/!?]${TAG_BODY}`, 'gi');
 
 /**
  * Options for preparing content
@@ -211,6 +221,8 @@ export class ContentPreparer {
      * Get the hashtags in the text of HTML content, outside of links, as
      * written. Duplicate hashtags are only returned once.
      *
+     * Hashtags are found in the decoded text, so `#gh&#111;st` is `ghost`.
+     *
      * Text right after a link continues the link's text, so `#tea` in
      * `<a>Coffee</a>#tea` isn't a hashtag, like in Ghost's client.
      *
@@ -221,18 +233,19 @@ export class ContentPreparer {
         const segments = html.split(ANCHOR_OR_TAG_REGEX);
 
         segments.forEach((segment, index) => {
-            if (segment.startsWith('<')) {
+            // Odd entries are the anchors and tags captured by the split
+            if (index % 2 === 1) {
                 return;
             }
 
             const previous = segments[index - 1] ?? '';
             const linkText = /^<a\b/i.test(previous)
-                ? previous.replace(/<[^>]+>/g, '')
+                ? new TextNode(previous.replace(TAG_REGEX, '')).text
                 : '';
 
-            for (const match of (linkText + segment).matchAll(
-                HASHTAG_IN_TEXT_REGEX,
-            )) {
+            for (const match of (
+                linkText + new TextNode(segment).text
+            ).matchAll(HASHTAG_IN_TEXT_REGEX)) {
                 const [, prefix, name] = match;
 
                 if (match.index + prefix.length < linkText.length) {
