@@ -1,11 +1,16 @@
 import { htmlToText } from 'html-to-text';
 import linkifyHtml from 'linkify-html';
 import { find as findLinks } from 'linkifyjs';
-import { parse } from 'node-html-parser';
+import { parse, TextNode } from 'node-html-parser';
 
 import { HANDLE_REGEX } from '@/constants';
 import { normalizePlainText } from '@/helpers/html';
 import { isEqual } from '@/helpers/uri';
+import {
+    getHashtagUrl,
+    normalizeHashtag,
+    type PublishedHashtag,
+} from '@/post/hashtag';
 import {
     type Mention,
     PostContentWarning,
@@ -22,6 +27,81 @@ export const MEMBER_CONTENT_MARKER = '<!--members-only-->';
  */
 export const PAID_CONTENT_PREVIEW_HTML = (url: URL) =>
     `<div class="gh-paid-content-notice"><h3>This post is for subscribers only</h3><p>Become a member to get access to all content</p><a class="gh-paid-content-cta" href="${url.href}#/portal/signup">Subscribe now</a></div>`;
+
+/**
+ * Matches hashtags in decoded text.
+ *
+ * The `#` must be at the start of the text or follow a character that can't be
+ * part of a word or URL path, so `/#anchor`, `page#anchor` and `Q&#tag` are not
+ * treated as hashtags.
+ */
+const HASHTAG_IN_TEXT_REGEX =
+    /(^|[^\p{L}\p{M}\p{N}_&/#])#([\p{L}\p{M}\p{N}_]+)/gu;
+
+/**
+ * Matches the attributes of an HTML tag up to its closing `>`. Quoted attribute
+ * values are skipped as a whole, so a `>` inside of them doesn't end the tag.
+ */
+const TAG_BODY = `(?:"[^"]*"|'[^']*'|[^>"'])*>`;
+
+/**
+ * Matches anchors and other HTML tags so that hashtags are only linked in text
+ * outside of existing links and tag attributes.
+ */
+const ANCHOR_OR_TAG_REGEX = new RegExp(
+    `(<a\\b${TAG_BODY}[\\s\\S]*?</a>|<[a-z/!?]${TAG_BODY})`,
+    'gi',
+);
+
+const TAG_REGEX = new RegExp(`<[a-z/!?]${TAG_BODY}`, 'gi');
+
+/**
+ * Matches character references in HTML text
+ */
+const CHARACTER_REFERENCE_REGEX = /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/gi;
+
+/**
+ * Decode the character references in HTML text, and keep track of where each
+ * decoded character starts in the HTML, so that hashtags found in the decoded
+ * text can be replaced in the HTML without touching anything else.
+ *
+ * `offsets` has one entry per decoded character, plus the length of the HTML.
+ */
+function decodeHtmlText(html: string) {
+    let text = '';
+    const offsets: number[] = [];
+    let position = 0;
+
+    const addPlain = (end: number) => {
+        for (; position < end; position++) {
+            text += html[position];
+            offsets.push(position);
+        }
+    };
+
+    for (const match of html.matchAll(CHARACTER_REFERENCE_REGEX)) {
+        const decoded = new TextNode(match[0]).text;
+
+        // Unknown references are left as they are
+        if (decoded === match[0]) {
+            continue;
+        }
+
+        addPlain(match.index);
+
+        for (let i = 0; i < decoded.length; i++) {
+            offsets.push(match.index);
+        }
+
+        text += decoded;
+        position = match.index + match[0].length;
+    }
+
+    addPlain(html.length);
+    offsets.push(html.length);
+
+    return { text, offsets };
+}
 
 /**
  * Options for preparing content
@@ -63,6 +143,19 @@ export interface PrepareContentOptions {
      * Whether to add mentions to the content
      */
     addMentions: false | Mention[];
+    /**
+     * Whether to link hashtags in the content to the site's tag pages. Only
+     * the given hashtags are linked, the others stay plain text.
+     */
+    addHashtags:
+        | false
+        | {
+              siteUrl: URL;
+              /**
+               * Normalized names of the hashtags to link
+               */
+              linkedHashtags: Set<string>;
+          };
 }
 
 export class ContentPreparer {
@@ -79,6 +172,7 @@ export class ContentPreparer {
             extractLinks: false,
             addPaidContentMessage: false,
             addMentions: false,
+            addHashtags: false,
         },
     ) {
         return ContentPreparer.instance.prepare(content, options);
@@ -101,6 +195,7 @@ export class ContentPreparer {
             extractLinks: false,
             addPaidContentMessage: false,
             addMentions: false,
+            addHashtags: false,
         },
     ) {
         let prepared = content;
@@ -138,6 +233,14 @@ export class ContentPreparer {
 
         if (options.addMentions !== false && options.addMentions.length > 0) {
             prepared = this.addMentions(prepared, options.addMentions);
+        }
+
+        if (options.addHashtags !== false) {
+            prepared = this.addHashtags(
+                prepared,
+                options.addHashtags.siteUrl,
+                options.addHashtags.linkedHashtags,
+            );
         }
 
         return prepared;
@@ -183,6 +286,168 @@ export class ContentPreparer {
             /__URL_(\d+)__/g,
             (_, index) => urls[Number.parseInt(index, 10)],
         );
+    }
+
+    /**
+     * Link hashtags in the content to the site's tag pages, using the same
+     * markup as Mastodon so that other Fediverse software recognises them.
+     * Text inside existing links is left untouched.
+     *
+     * @param html HTML content to add hashtag links to
+     * @param siteUrl URL of the site that owns the tag pages
+     * @param linkedHashtags Normalized names of the hashtags to link
+     */
+    private addHashtags(
+        html: string,
+        siteUrl: URL,
+        linkedHashtags: Set<string>,
+    ): string {
+        return this.replaceHashtagsInText(html, (name) => {
+            const hashtag = normalizeHashtag(name);
+
+            if (hashtag === null || !linkedHashtags.has(hashtag)) {
+                return null;
+            }
+
+            const href = getHashtagUrl(siteUrl, hashtag);
+
+            return `<a href="${href.href}" class="mention hashtag" rel="tag">#<span>${name}</span></a>`;
+        });
+    }
+
+    /**
+     * Replace the hashtags in the text of HTML content, outside of links and
+     * tags. Hashtags are found in the decoded text, so `#gh&#111;st` is the
+     * hashtag `ghost`. Everything except the replaced hashtags keeps its
+     * original markup.
+     *
+     * Text right after a link continues the link's text, so linking `#Coffee`
+     * in `#Coffee#tea` doesn't turn `#tea` into a hashtag.
+     *
+     * @param html HTML content to replace hashtags in
+     * @param replace Gets the decoded name of a hashtag and returns the HTML to
+     * replace it with, or null to keep it
+     */
+    private replaceHashtagsInText(
+        html: string,
+        replace: (name: string) => string | null,
+    ): string {
+        const segments = html.split(ANCHOR_OR_TAG_REGEX);
+
+        return segments
+            .map((segment, index) => {
+                // Odd entries are the anchors and tags captured by the split
+                if (index % 2 === 1) {
+                    return segment;
+                }
+
+                const previous = segments[index - 1] ?? '';
+                const linkText = /^<a\b/i.test(previous)
+                    ? decodeHtmlText(previous.replace(TAG_REGEX, '')).text
+                    : '';
+                const { text, offsets } = decodeHtmlText(segment);
+
+                let result = '';
+                let position = 0;
+
+                for (const match of (linkText + text).matchAll(
+                    HASHTAG_IN_TEXT_REGEX,
+                )) {
+                    const [, prefix, name] = match;
+                    const start = match.index + prefix.length - linkText.length;
+
+                    if (start < 0) {
+                        continue;
+                    }
+
+                    const replacement = replace(name);
+
+                    if (replacement === null) {
+                        continue;
+                    }
+
+                    result += segment.slice(position, offsets[start]);
+                    result += replacement;
+                    position = offsets[start + 1 + name.length];
+                }
+
+                return result + segment.slice(position);
+            })
+            .join('');
+    }
+
+    static findHashtagsInText(html: string) {
+        return ContentPreparer.instance.findHashtagsInText(html);
+    }
+
+    /**
+     * Get the hashtags in the text of HTML content, outside of links, as
+     * written. Duplicate hashtags are only returned once.
+     *
+     * @param html HTML content to get hashtags from
+     */
+    private findHashtagsInText(html: string): string[] {
+        const hashtags = new Map<string, string>();
+
+        this.replaceHashtagsInText(html, (name) => {
+            const normalized = normalizeHashtag(name);
+
+            if (normalized !== null && !hashtags.has(normalized)) {
+                hashtags.set(normalized, name);
+            }
+
+            return null;
+        });
+
+        return [...hashtags.values()];
+    }
+
+    static parseHashtags(html: string) {
+        return ContentPreparer.instance.parseHashtags(html);
+    }
+
+    /**
+     * Get the hashtags in the content: links with `rel="tag"` whose text is a
+     * hashtag, and hashtags in the text outside of links. Duplicate hashtags
+     * are only returned once, preferring the linked one.
+     *
+     * @param html HTML content to get hashtags from
+     */
+    private parseHashtags(html: string): PublishedHashtag[] {
+        const hashtags = new Map<string, PublishedHashtag>();
+
+        for (const link of parse(html).querySelectorAll('a')) {
+            const rel = link.getAttribute('rel')?.split(/\s+/) ?? [];
+            const href = link.getAttribute('href');
+            const text = link.textContent.trim();
+
+            if (!rel.includes('tag') || !href || !text.startsWith('#')) {
+                continue;
+            }
+
+            const name = text.slice(1);
+            const normalized = normalizeHashtag(name);
+
+            if (normalized === null || hashtags.has(normalized)) {
+                continue;
+            }
+
+            try {
+                hashtags.set(normalized, { name, href: new URL(href) });
+            } catch {
+                // Ignore links with invalid URLs
+            }
+        }
+
+        for (const name of this.findHashtagsInText(html)) {
+            const normalized = normalizeHashtag(name);
+
+            if (normalized !== null && !hashtags.has(normalized)) {
+                hashtags.set(normalized, { name, href: null });
+            }
+        }
+
+        return [...hashtags.values()];
     }
 
     /**
