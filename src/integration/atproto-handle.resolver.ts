@@ -1,16 +1,13 @@
 import { resolveTxt } from 'node:dns/promises';
 
-import { validatePublicUrl } from '@fedify/vocab-runtime';
 import type { Logger } from '@logtape/logtape';
 
 import { error, ok, type Result } from '@/core/result';
-import { allowPrivateAddress } from '@/helpers/environment';
+import { fetchPublic } from '@/helpers/public-fetch';
 
 export type DnsResolutionError = { type: 'dns-error'; code: string };
 
 const DID_PATTERN = /^did:[a-z]+:[a-zA-Z0-9._:%-]+$/;
-
-export const MAX_WELL_KNOWN_REDIRECTS = 5;
 
 /**
  * Query parameter that asks this service for the DID it would serve for a
@@ -84,50 +81,25 @@ export class AtprotoHandleResolver {
         domain: string,
         { check = false }: { check?: boolean } = {},
     ): Promise<string | null> {
-        const signal = AbortSignal.timeout(3000);
-        let url = new URL(`https://${domain}/.well-known/atproto-did`);
-
         try {
-            for (let hop = 0; hop <= MAX_WELL_KNOWN_REDIRECTS; hop++) {
-                if (url.protocol !== 'https:') {
-                    return null;
-                }
+            const response = await fetchPublic(
+                `https://${domain}/.well-known/atproto-did`,
+                { signal: AbortSignal.timeout(3000) },
+                {
+                    httpsOnly: true,
+                    searchParams: check
+                        ? { [ATPROTO_DID_CHECK_PARAM]: '1' }
+                        : {},
+                },
+            );
 
-                if (!allowPrivateAddress()) {
-                    await validatePublicUrl(url.href);
-                }
-
-                // Redirects don't have to keep the query string
-                if (check) {
-                    url.searchParams.set(ATPROTO_DID_CHECK_PARAM, '1');
-                }
-
-                const response = await fetch(url, {
-                    redirect: 'manual',
-                    signal,
-                });
-
-                if (response.status >= 300 && response.status < 400) {
-                    const location = response.headers.get('location');
-
-                    if (!location) {
-                        return null;
-                    }
-
-                    url = new URL(location, url);
-                    continue;
-                }
-
-                if (!response.ok) {
-                    return null;
-                }
-
-                const did = (await response.text()).trim();
-
-                return DID_PATTERN.test(did) ? did : null;
+            if (!response.ok) {
+                return null;
             }
 
-            return null;
+            const did = (await response.text()).trim();
+
+            return DID_PATTERN.test(did) ? did : null;
         } catch (err) {
             this.logger.info('Failed to resolve atproto well-known DID', {
                 domain,
