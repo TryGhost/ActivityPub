@@ -95,7 +95,6 @@ import { NotificationEventService } from '@/notification/notification-event.serv
 import { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostService } from '@/post/post.service';
 import { PostInteractionCountsService } from '@/post/post-interaction-counts.service';
-import { TagPageService } from '@/post/tag-page.service';
 import { getFullTopic, initPubSubClient } from '@/pubsub';
 import { SiteService } from '@/site/site.service';
 import { GCPStorageAdapter } from '@/storage/adapters/gcp-storage-adapter';
@@ -386,17 +385,6 @@ export function registerDependencies(
         asClass(AccountMoveService).singleton(),
     );
     container.register('postService', asClass(PostService).singleton());
-    container.register(
-        'tagPageService',
-        asFunction(
-            (logging: Logger) =>
-                new TagPageService(
-                    logging,
-                    process.env.ALLOW_PRIVATE_ADDRESS === 'true' &&
-                        isLocalEnvironment(process.env.NODE_ENV),
-                ),
-        ).singleton(),
-    );
     container.register('userService', asClass(UserService).singleton());
     container.register(
         'ghostPostService',

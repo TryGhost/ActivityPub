@@ -834,53 +834,16 @@ describe('Post', () => {
             expect(post.getChangedHashtags()).toBeNull();
         });
 
-        it('should publish the hashtags in a note, linking the given ones', async () => {
-            const account = await createTestInternalAccount(123, {
-                host: new URL('https://foobar.com'),
-                username: 'foobar',
-                name: 'Foo Bar',
-                bio: null,
-                url: new URL('https://foobar.com'),
-                avatarUrl: null,
-                bannerImageUrl: null,
-                customFields: null,
-            });
+        it('should publish the hashtags in a note, leaving them as text', async () => {
             const post = Post.createNote(
-                account,
+                await internalAccount(),
                 'Hello #Ghost and #news',
-                undefined,
-                [],
-                new Set(['ghost']),
             );
 
-            expect(post.content).toEqual(
-                '<p>Hello <a href="https://foobar.com/tag/ghost/" class="mention hashtag" rel="tag">#<span>Ghost</span></a> and #news</p>',
-            );
-            expect(getPublishedHashtags(post)).toEqual([
-                {
-                    name: 'Ghost',
-                    href: new URL('https://foobar.com/tag/ghost/'),
-                },
-                { name: 'news', href: null },
-            ]);
+            expect(post.content).toEqual('<p>Hello #Ghost and #news</p>');
+            expect(getPublishedHashtags(post)).toEqual(['Ghost', 'news']);
             expect(post.getChangedHashtags()).toEqual(['ghost', 'news']);
         });
-
-        it.each([[[]], [['coffee']]])(
-            'should publish the same hashtags when linking %j',
-            async (linked) => {
-                const post = Post.createNote(
-                    await internalAccount(),
-                    '#Coffee#tea',
-                    undefined,
-                    [],
-                    new Set(linked),
-                );
-
-                expect(Post.getNoteHashtags('#Coffee#tea')).toEqual(['coffee']);
-                expect(post.getChangedHashtags()).toEqual(['coffee']);
-            },
-        );
 
         it('should use the given hashtags of an external post', async () => {
             const post = Post.createFromData(await externalAccount(), {

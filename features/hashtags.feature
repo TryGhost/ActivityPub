@@ -1,17 +1,16 @@
 Feature: Hashtags
 
-  Scenario: Hashtags in a created note are tagged and linked to existing tag pages
+  Scenario: Hashtags in a created note are tagged with their tags.pub page
     Given we are followed by "Alice"
-    And the site has a tag page for "ghost"
     When we create a note "Note" with the content
       """
       Hello #Ghost and #coffee
       """
     Then "Note" is sent to "Alice" with the hashtags
-      | name    | href                         |
-      | #Ghost  | https://self.test/tag/ghost/ |
-      | #coffee |                              |
-    And "Note" has the content "<p>Hello <a href=\"https://self.test/tag/ghost/\" class=\"mention hashtag\" rel=\"tag\">#<span>Ghost</span></a> and #coffee</p>"
+      | name    | href                            |
+      | #Ghost  | https://tags.pub/profile/ghost  |
+      | #coffee | https://tags.pub/profile/coffee |
+    And "Note" has the content "<p>Hello #Ghost and #coffee</p>"
 
   Scenario: Incoming notes are listed under their hashtags
     Given we are following "Alice"

@@ -7,19 +7,7 @@
  * looked up.
  */
 
-/**
- * A hashtag a post is published with
- */
-export interface PublishedHashtag {
-    /**
-     * Hashtag name, without the leading `#`
-     */
-    name: string;
-    /**
-     * URL the hashtag links to in the content, or null if it isn't linked
-     */
-    href: URL | null;
-}
+import anyAscii from 'any-ascii';
 
 /**
  * Maximum length of a hashtag name, in code points. Matches the size of the
@@ -89,18 +77,30 @@ export function normalizeHashtags(names: string[]): string[] {
 }
 
 /**
- * Get the URL of a Ghost site's tag archive page for a hashtag.
+ * Domain of tags.pub, the global hashtag server of the Social Web Foundation
+ */
+const TAGS_PUB_DOMAIN = 'tags.pub';
+
+/**
+ * Get the URL of the tags.pub page for a hashtag, which shows the public
+ * posts with the hashtag from across the Fediverse.
  *
- * Ghost serves tag archives at `/tag/:slug/` by default. Hashtag names only
- * contain word characters, so the lowercased name is used as the slug.
+ * tags.pub files posts under the hashtag folded into lowercase ASCII letters
+ * and digits (`#Café_Culture` under `cafeculture`), so the name is folded the
+ * same way. Returns null if nothing is left after folding.
  *
- * @param siteUrl URL of the Ghost site
  * @param name Hashtag name, without a leading `#`
  */
-export function getHashtagUrl(siteUrl: URL, name: string): URL {
-    const base = siteUrl.href.endsWith('/') ? siteUrl.href : `${siteUrl.href}/`;
+export function getHashtagPageUrl(name: string): URL | null {
+    const folded = anyAscii(name.normalize('NFKC'))
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
 
-    return new URL(`tag/${encodeURIComponent(name.toLowerCase())}/`, base);
+    if (folded === '') {
+        return null;
+    }
+
+    return new URL(`https://${TAGS_PUB_DOMAIN}/profile/${folded}`);
 }
 
 function isValidHashtagName(name: string): boolean {
