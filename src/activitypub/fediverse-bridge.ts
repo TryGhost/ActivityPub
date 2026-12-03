@@ -18,10 +18,7 @@ import {
     buildCreateActivityAndObjectFromPost,
     buildUpdateActivityAndObjectFromPost,
 } from '@/helpers/activitypub/activity';
-import type {
-    RelayActivityType,
-    RelaySharingService,
-} from '@/integration/relay-sharing.service';
+import type { RelaySharingService } from '@/integration/relay-sharing.service';
 import { type Post, PostType } from '@/post/post.entity';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostCreatedEvent } from '@/post/post-created.event';
@@ -94,27 +91,14 @@ export class FediverseBridge {
     }
 
     /**
-     * Send an activity about a post to the relays it's shared with, which
-     * pass it on to the servers that subscribe to them
+     * Send an activity about a post to the relays, which pass it on to the
+     * servers that subscribe to them
      */
-    private async sendActivityToRelays(
-        post: Post,
-        activity: Activity,
-        activityType: RelayActivityType,
-    ) {
-        const inboxes = await this.relaySharingService.getRelayInboxes(
-            post,
-            activityType,
-        );
+    private async sendActivityToRelays(post: Post, activity: Activity) {
+        const inboxes = this.relaySharingService.getRelayInboxes(post);
 
         if (inboxes.length === 0) {
             return;
-        }
-
-        // Recorded before sending, so the post's deletion is sent even if
-        // this delivery fails
-        if (activityType === 'create') {
-            await this.relaySharingService.markPostShared(post);
         }
 
         const ctx = this.fedifyContextFactory.getFedifyContext();
@@ -159,7 +143,7 @@ export class FediverseBridge {
         );
 
         await this.sendActivityToFollowers(post.author, createActivity);
-        await this.sendActivityToRelays(post, createActivity, 'create');
+        await this.sendActivityToRelays(post, createActivity);
     }
 
     private async handlePostDeleted(event: PostDeletedEvent) {
@@ -193,11 +177,11 @@ export class FediverseBridge {
 
         if (this.relaySharingService.hasRelays()) {
             // Deleted posts are kept, so it can be checked whether the post
-            // was sent to the relays
+            // is one that goes to the relays
             const post = await this.postRepository.getById(event.getPostId());
 
             if (post) {
-                await this.sendActivityToRelays(post, deleteActivity, 'delete');
+                await this.sendActivityToRelays(post, deleteActivity);
             }
         }
     }
@@ -224,7 +208,7 @@ export class FediverseBridge {
         );
 
         await this.sendActivityToFollowers(post.author, updateActivity);
-        await this.sendActivityToRelays(post, updateActivity, 'update');
+        await this.sendActivityToRelays(post, updateActivity);
     }
 
     private async handleAccountUpdatedEvent(event: AccountUpdatedEvent) {
