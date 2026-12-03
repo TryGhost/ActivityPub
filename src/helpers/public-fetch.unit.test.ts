@@ -1,8 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { UrlError } from '@fedify/vocab-runtime';
+import { UrlError, validatePublicUrl } from '@fedify/vocab-runtime';
 
 import { fetchPublic, MAX_REDIRECTS } from '@/helpers/public-fetch';
+
+vi.mock('@fedify/vocab-runtime', async (importOriginal) => {
+    const original =
+        await importOriginal<typeof import('@fedify/vocab-runtime')>();
+
+    return {
+        ...original,
+        validatePublicUrl: vi.fn(original.validatePublicUrl),
+    };
+});
 
 vi.mock('@fedify/vocab-runtime/internal', async (importOriginal) => {
     const { unpinnedPublicFetch } = await import(
@@ -26,6 +36,7 @@ describe('fetchPublic', () => {
         vi.stubEnv('NODE_ENV', 'production');
         vi.stubEnv('ALLOW_PRIVATE_ADDRESS', 'false');
         vi.stubGlobal('fetch', vi.fn());
+        vi.mocked(validatePublicUrl).mockClear();
     });
 
     afterEach(() => {
@@ -183,6 +194,39 @@ describe('fetchPublic', () => {
         expect(response.status).toBe(404);
         expect(response.headers.get('content-type')).toBe('text/plain');
         expect(await response.text()).toBe('Not Found');
+    });
+
+    it('stops waiting for the address check when the request is aborted', async () => {
+        vi.mocked(validatePublicUrl).mockImplementationOnce(
+            () => new Promise(() => {}),
+        );
+
+        await expect(
+            fetchPublic(PUBLIC_URL, { signal: AbortSignal.timeout(10) }),
+        ).rejects.toThrow(expect.objectContaining({ name: 'TimeoutError' }));
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('does not start a request that is already aborted', async () => {
+        await expect(
+            fetchPublic(PUBLIC_URL, { signal: AbortSignal.abort() }),
+        ).rejects.toThrow(expect.objectContaining({ name: 'AbortError' }));
+        expect(validatePublicUrl).not.toHaveBeenCalled();
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('cancels the body of a redirect it follows', async () => {
+        const redirectResponse = new Response('moved', {
+            status: 302,
+            headers: { location: OTHER_PUBLIC_URL },
+        });
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(redirectResponse)
+            .mockResolvedValueOnce(Response.json({ ok: true }));
+
+        await fetchPublic(PUBLIC_URL);
+
+        await expect(redirectResponse.text()).rejects.toThrow();
     });
 
     it('refuses methods other than GET', async () => {

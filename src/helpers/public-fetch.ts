@@ -46,9 +46,7 @@ export async function fetchPublic(
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         url = prepareHop(url, options);
 
-        const session = allowPrivateAddress()
-            ? await openDirectFetch(url)
-            : await openPublicFetch(url, { signal: request.signal });
+        const session = await openSession(url, request.signal);
 
         try {
             const response = await session.fetch(url, {
@@ -86,6 +84,38 @@ function prepareHop(
     }
 
     return prepared;
+}
+
+/**
+ * Open a fetch session for a URL, giving up as soon as the signal aborts, as
+ * the address check can't be cancelled once it has started
+ */
+async function openSession(url: URL, signal: AbortSignal) {
+    signal.throwIfAborted();
+
+    const opening = allowPrivateAddress()
+        ? openDirectFetch(url)
+        : openPublicFetch(url, { signal });
+
+    let onAbort = () => {};
+
+    const aborted = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, { once: true });
+    });
+
+    try {
+        return await Promise.race([opening, aborted]);
+    } catch (err) {
+        opening.then(
+            (session) => session.close(),
+            () => {},
+        );
+
+        throw err;
+    } finally {
+        signal.removeEventListener('abort', onAbort);
+    }
 }
 
 /**
