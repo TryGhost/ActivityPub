@@ -124,6 +124,13 @@ describe('sanitizeHtmlForInline', () => {
         expect(sanitizeHtmlForInline(content)).toEqual(content);
     });
 
+    it('should keep the quote fallback paragraph class', () => {
+        const content =
+            '<p class="quote-inline">RE: <a href="https://example.com/notes/1">https://example.com/notes/1</a></p><p>My take</p>';
+
+        expect(sanitizeHtmlForInline(content)).toEqual(content);
+    });
+
     it('should keep pixel sizes on images', () => {
         expect(
             sanitizeHtmlForInline(

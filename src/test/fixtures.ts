@@ -132,9 +132,11 @@ export class FixtureManager {
         {
             type = PostType.Note,
             inReplyTo,
+            quote,
         }: {
             type?: CreatePostType;
             inReplyTo?: Post;
+            quote?: Post;
         } = {},
     ) {
         let apId = null;
@@ -146,6 +148,15 @@ export class FixtureManager {
             apId: apId ?? undefined,
             type,
             inReplyTo,
+            quote: quote
+                ? {
+                      post: quote,
+                      authorization: new URL(
+                          `/quote-authorization/${faker.string.uuid()}`,
+                          quote.author.apId,
+                      ),
+                  }
+                : undefined,
             content:
                 type === PostType.Article
                     ? faker.lorem.paragraph()

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import EventEmitter from 'node:events';
 
-import { Follow, Reject } from '@fedify/vocab';
+import { Follow, QuoteRequest, Reject } from '@fedify/vocab';
 
 import { AccountEntity } from '@/account/account.entity';
 import type { AccountService } from '@/account/account.service';
@@ -439,6 +439,106 @@ describe('FediverseBridge', () => {
         const storedActivity = await globalDbSet.mock.calls[0][1];
         await expect(storedActivity).toMatchFileSnapshot(
             './__snapshots__/publish-note-create-activity-with-mentions.json',
+        );
+    });
+
+    function setUpPendingQuote() {
+        const author = Object.create(AccountEntity);
+        author.id = 123;
+        author.username = 'testuser';
+        author.apId = new URL('https://example.com/user/foo');
+        author.isInternal = true;
+        author.apFollowers = new URL('https://example.com/user/foo/followers');
+
+        const quotedAuthor = Object.create(AccountEntity);
+        quotedAuthor.id = 456;
+        quotedAuthor.apId = new URL('https://remote.example/users/bar');
+        quotedAuthor.apInbox = new URL(
+            'https://remote.example/users/bar/inbox',
+        );
+
+        const quoted = Object.create(Post);
+        quoted.id = 1;
+        quoted.author = quotedAuthor;
+        quoted.apId = new URL('https://remote.example/notes/1');
+
+        const post = Object.create(Post);
+        post.id = 789;
+        post.author = author;
+        post.type = PostType.Note;
+        post.content = 'My take';
+        post.apId = new URL('https://example.com/note/post-123');
+        post.mentions = [];
+        post.uuid = 'cb1e7e92-5560-4ceb-9272-7e9d0e2a7da4';
+        post.publishedAt = new Date('2025-01-01T00:00:00Z');
+        post.quote = { id: quoted.id, apId: quoted.apId, authorization: null };
+        post.isQuotePending = true;
+
+        vi.mocked(postRepository.getById).mockImplementation(async (id) =>
+            id === post.id ? post : quoted,
+        );
+
+        return { author, quotedAuthor, quoted, post };
+    }
+
+    it('asks the quoted author to approve a new quote on the PostCreatedEvent', async () => {
+        await bridge.init();
+        const sendActivity = vi.spyOn(context, 'sendActivity');
+        const globalDbSet = vi.spyOn(context.data.globaldb, 'set');
+        const { author, quotedAuthor, quoted, post } = setUpPendingQuote();
+
+        events.emit(
+            PostCreatedEvent.getName(),
+            new PostCreatedEvent(post.id as number),
+        );
+
+        await vi.waitFor(() => expect(sendActivity).toHaveBeenCalledTimes(2));
+
+        const [, recipient, request] = sendActivity.mock.calls.find(
+            ([, to]) => to !== 'followers',
+        )!;
+        expect(recipient).toEqual({
+            id: quotedAuthor.apId,
+            inboxId: quotedAuthor.apInbox,
+        });
+        expect(request).toBeInstanceOf(QuoteRequest);
+        const quoteRequest = request as QuoteRequest;
+        expect(quoteRequest.actorId).toEqual(author.apId);
+        expect(quoteRequest.objectId).toEqual(quoted.apId);
+        expect(quoteRequest.instrumentId).toEqual(post.apId);
+
+        // Stored so the Accept or Reject can be matched to the request
+        expect(globalDbSet).toHaveBeenCalledWith(
+            [quoteRequest.id!.href],
+            expect.objectContaining({ type: 'QuoteRequest' }),
+        );
+    });
+
+    it('still asks the quoted author when delivery to followers fails', async () => {
+        await bridge.init();
+        const sendActivity = vi
+            .spyOn(context, 'sendActivity')
+            .mockImplementation(async (_sender, to) => {
+                if (to === 'followers') {
+                    throw new Error('Queue unavailable');
+                }
+            });
+        const { quotedAuthor, post } = setUpPendingQuote();
+
+        const [handlePostCreated] = events.listeners(
+            PostCreatedEvent.getName(),
+        );
+
+        await expect(
+            handlePostCreated(new PostCreatedEvent(post.id as number)),
+        ).rejects.toThrow('Queue unavailable');
+
+        await vi.waitFor(() =>
+            expect(sendActivity).toHaveBeenCalledWith(
+                expect.anything(),
+                { id: quotedAuthor.apId, inboxId: quotedAuthor.apInbox },
+                expect.any(QuoteRequest),
+            ),
         );
     });
 

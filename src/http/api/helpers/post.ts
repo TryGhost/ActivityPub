@@ -1,7 +1,7 @@
 import type { Account } from '@/account/account.entity';
 import { getAccountHandle, getAccountHandleHost } from '@/account/utils';
 import { normalizePlainText, sanitizeHtmlForInline } from '@/helpers/html';
-import type { AuthorDTO, PostDTO } from '@/http/api/types';
+import type { AuthorDTO, PostDTO, QuotedPostDTO } from '@/http/api/types';
 import type { Post } from '@/post/post.entity';
 
 function accountToAuthorDTO(
@@ -30,6 +30,7 @@ export function postToDTO(
         repostedBy: Account | null;
         followingAuthor: boolean;
         followingReposter: boolean;
+        quote?: QuotedPostDTO | null;
     } = {
         authoredByMe: false,
         likedByMe: false,
@@ -74,5 +75,6 @@ export function postToDTO(
         metadata: post.metadata ?? {
             ghostAuthors: [],
         },
+        quote: meta.quote ?? null,
     };
 }

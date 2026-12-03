@@ -1,12 +1,16 @@
-import { type Actor, isActor, type Update } from '@fedify/vocab';
+import { type Actor, Article, isActor, Note, type Update } from '@fedify/vocab';
 
 import type { AccountService } from '@/account/account.service';
 import { mapActorToExternalAccountData } from '@/account/utils';
 import type { FedifyContext } from '@/app';
 import { exhaustiveCheck, getError, isError } from '@/core/result';
+import type { PostService } from '@/post/post.service';
 
 export class UpdateHandler {
-    constructor(private readonly accountService: AccountService) {}
+    constructor(
+        private readonly accountService: AccountService,
+        private readonly postService: PostService,
+    ) {}
 
     async handle(ctx: FedifyContext, update: Update) {
         ctx.data.logger.debug('Handling Update');
@@ -22,6 +26,23 @@ export class UpdateHandler {
         }
 
         const object = await update.getObject();
+
+        if (object instanceof Note || object instanceof Article) {
+            if (update.actorId.href !== object.attributionId?.href) {
+                ctx.data.logger.debug(
+                    'Update actor does not own the post - exit',
+                    {
+                        actorId: update.actorId.href,
+                        objectId: object.id?.href,
+                    },
+                );
+                return;
+            }
+
+            await this.postService.attachApprovedQuote(object);
+            return;
+        }
+
         if (!isActor(object)) {
             ctx.data.logger.debug('Update object is not an actor - exit');
             return;

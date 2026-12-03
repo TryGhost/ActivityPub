@@ -7,6 +7,7 @@ import type { AccountService } from '@/account/account.service';
 import type { AppContext, ContextData } from '@/app';
 import { error, ok } from '@/core/result';
 import { PostController } from '@/http/api/post.controller';
+import type { QuotedPostView } from '@/http/api/views/quoted-post.view';
 import {
     Audience,
     Post,
@@ -121,6 +122,9 @@ describe('Post API', () => {
             accountService,
             postRepository,
             fedify,
+            {
+                getByIds: vi.fn().mockResolvedValue(new Map()),
+            } as unknown as QuotedPostView,
         );
     });
 

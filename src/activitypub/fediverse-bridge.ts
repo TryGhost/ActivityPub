@@ -1,10 +1,14 @@
 import type EventEmitter from 'node:events';
 
+import { quoteInteraction } from '@fedify/interaction-controls';
 import {
     type Activity,
+    type Article,
     Delete,
     Follow,
+    type Note,
     PUBLIC_COLLECTION,
+    QuoteRequest,
     Reject,
     Update,
 } from '@fedify/vocab';
@@ -18,7 +22,7 @@ import {
     buildCreateActivityAndObjectFromPost,
     buildUpdateActivityAndObjectFromPost,
 } from '@/helpers/activitypub/activity';
-import { PostType } from '@/post/post.entity';
+import { type Post, PostType } from '@/post/post.entity';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostCreatedEvent } from '@/post/post-created.event';
 import { PostDeletedEvent } from '@/post/post-deleted.event';
@@ -118,7 +122,49 @@ export class FediverseBridge {
             await fedifyObject.toJsonLd(),
         );
 
-        await this.sendActivityToFollowers(post.author, createActivity);
+        await Promise.all([
+            this.sendActivityToFollowers(post.author, createActivity),
+            post.isQuotePending
+                ? this.sendQuoteRequest(post, fedifyObject)
+                : undefined,
+        ]);
+    }
+
+    /**
+     * Ask the quoted author to approve our quote (FEP-044f). They answer
+     * with an Accept or Reject, handled by `QuoteResponseHandler`.
+     */
+    private async sendQuoteRequest(post: Post, fedifyObject: Note | Article) {
+        if (!post.quote) {
+            return;
+        }
+
+        const quoted = await this.postRepository.getById(post.quote.id);
+        if (!quoted) {
+            return;
+        }
+
+        const ctx = this.fedifyContextFactory.getFedifyContext();
+
+        const quoteRequest = quoteInteraction.createRequest({
+            id: ctx.getObjectUri(QuoteRequest, { id: uuidv4() }),
+            actor: post.author.apId,
+            object: quoted.apId,
+            instrument: fedifyObject,
+            to: quoted.author.apId,
+        });
+
+        // The Accept or Reject refers to the request by id, so keep it
+        await ctx.data.globaldb.set(
+            [quoteRequest.id!.href],
+            await quoteRequest.toJsonLd(),
+        );
+
+        await this.sendActivityToInbox(
+            post.author,
+            quoted.author,
+            quoteRequest,
+        );
     }
 
     private async handlePostDeleted(event: PostDeletedEvent) {

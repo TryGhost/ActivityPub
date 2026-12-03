@@ -240,7 +240,31 @@ export interface PostDTO {
      * Metadata of the post, containing e.g. information about ghost authors
      */
     metadata?: Metadata | null;
+    /**
+     * Post this post quotes, when its author approved the quote
+     */
+    quote: QuotedPostDTO | null;
 }
+
+/**
+ * Post embedded in a quote post
+ */
+export type QuotedPostDTO = Pick<
+    PostDTO,
+    | 'id'
+    | 'type'
+    | 'title'
+    | 'excerpt'
+    | 'summary'
+    | 'sensitive'
+    | 'contentWarning'
+    | 'content'
+    | 'url'
+    | 'featureImageUrl'
+    | 'publishedAt'
+    | 'attachments'
+    | 'author'
+>;
 
 /**
  * Notification returned by the API
@@ -257,7 +281,7 @@ export interface NotificationDTO {
     /**
      * Type of the notification
      */
-    type: 'like' | 'repost' | 'reply' | 'follow' | 'mention';
+    type: 'like' | 'repost' | 'reply' | 'follow' | 'mention' | 'quote';
     /**
      * Actor of the notification
      */

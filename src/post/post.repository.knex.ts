@@ -22,6 +22,7 @@ import { PostCreatedEvent } from '@/post/post-created.event';
 import { PostDeletedEvent } from '@/post/post-deleted.event';
 import { PostDerepostedEvent } from '@/post/post-dereposted.event';
 import { PostLikedEvent } from '@/post/post-liked.event';
+import { PostQuotedEvent } from '@/post/post-quoted.event';
 import { PostRepostedEvent } from '@/post/post-reposted.event';
 import { PostUpdatedEvent } from '@/post/post-updated.event';
 
@@ -55,6 +56,9 @@ interface PostRow {
     ap_id: string;
     in_reply_to: number | null;
     thread_root: number | null;
+    quote: number | null;
+    quote_ap_id: string | null;
+    quote_authorization: string | null;
     deleted_at: string | null;
     metadata: Metadata;
     updated_at: string | null;
@@ -102,6 +106,7 @@ export class KnexPostRepository {
             .join('accounts', 'accounts.id', 'posts.author_id')
             .leftJoin('users', 'users.account_id', 'accounts.id')
             .leftJoin('sites', 'sites.id', 'users.site_id')
+            .leftJoin('posts as quoted', 'quoted.id', 'posts.quote')
             .where(query)
             .select(
                 'posts.id',
@@ -126,6 +131,9 @@ export class KnexPostRepository {
                 'posts.ap_id',
                 'posts.in_reply_to',
                 'posts.thread_root',
+                'posts.quote',
+                'quoted.ap_id as quote_ap_id',
+                'posts.quote_authorization',
                 'posts.deleted_at',
                 'posts.metadata',
                 'posts.updated_at',
@@ -197,6 +205,11 @@ export class KnexPostRepository {
     async save(post: Post): Promise<void> {
         const isNewPost = post.isNew;
         const isDeletedPost = Post.isDeleted(post);
+        const isQuoteApproved =
+            !isDeletedPost &&
+            (isNewPost || post.isQuoteDirty) &&
+            post.quote !== null &&
+            post.quote.authorization !== null;
 
         if (post.author.id === null) {
             throw new Error(
@@ -512,6 +525,19 @@ export class KnexPostRepository {
                 }
             }
 
+            if (!isNewPost && !isDeletedPost && post.isQuoteDirty) {
+                await transaction('posts')
+                    .update({
+                        quote: post.quote?.id ?? null,
+                        quote_authorization:
+                            post.quote?.authorization?.href ?? null,
+                    })
+                    .where({ id: post.id });
+
+                // Our followers need the approved or removed quote
+                wasUpdated = wasUpdated || post.author.isInternal;
+            }
+
             await transaction.commit();
 
             // Clear dirty flags after successful save
@@ -536,6 +562,13 @@ export class KnexPostRepository {
                         post.author.username,
                         post.author.isInternal,
                     ),
+                );
+            }
+
+            if (isQuoteApproved) {
+                await this.events.emitAsync(
+                    PostQuotedEvent.getName(),
+                    new PostQuotedEvent(post.id as number),
                 );
             }
 
@@ -622,6 +655,8 @@ export class KnexPostRepository {
                 published_at: post.publishedAt,
                 in_reply_to: post.inReplyTo,
                 thread_root: post.threadRoot,
+                quote: post.quote?.id ?? null,
+                quote_authorization: post.quote?.authorization?.href ?? null,
                 like_count: likeCount,
                 repost_count: repostCount,
                 reply_count: 0,
@@ -1042,6 +1077,13 @@ export class KnexPostRepository {
             row.content_warning
                 ? PostContentWarning.parse(row.content_warning)
                 : null,
+            row.quote !== null && row.quote_ap_id !== null
+                ? {
+                      id: row.quote,
+                      apId: new URL(row.quote_ap_id),
+                      authorization: parseURL(row.quote_authorization),
+                  }
+                : null,
         );
 
         if (post.id) {
@@ -1080,6 +1122,9 @@ export class KnexPostRepository {
                 'posts.ap_id',
                 'posts.in_reply_to',
                 'posts.thread_root',
+                'posts.quote',
+                'quoted.ap_id as quote_ap_id',
+                'posts.quote_authorization',
                 'posts.deleted_at',
                 'posts.metadata',
                 'posts.updated_at',
@@ -1115,6 +1160,7 @@ export class KnexPostRepository {
                 'parent_post.id',
                 'posts.in_reply_to',
             )
+            .leftJoin('posts as quoted', 'quoted.id', 'posts.quote')
             .where('outboxes.account_id', accountId)
             .modify((query) => {
                 if (cursor) {

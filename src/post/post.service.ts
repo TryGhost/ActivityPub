@@ -1,5 +1,7 @@
+import { quoteInteraction } from '@fedify/interaction-controls';
 import {
     Article,
+    type DocumentLoader,
     Mention as FedifyMention,
     lookupObject,
     Note,
@@ -10,6 +12,7 @@ import { mapAsync } from 'es-toolkit/array';
 import type { Account } from '@/account/account.entity';
 import type { AccountService } from '@/account/account.service';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
+import type { FedifyContext } from '@/app';
 import {
     error,
     exhaustiveCheck,
@@ -20,6 +23,7 @@ import {
     type Result,
 } from '@/core/result';
 import { parseURL } from '@/core/url';
+import { getFedifyObjectForPost } from '@/helpers/activitypub/activity';
 import {
     getLikeCountFromRemote,
     getRepostCountFromRemote,
@@ -28,6 +32,7 @@ import {
 import type { ModerationService } from '@/moderation/moderation.service';
 import { ContentPreparer } from '@/post/content';
 import {
+    type ApprovedQuote,
     classifySummary,
     type ImageAttachment,
     type Mention,
@@ -49,6 +54,28 @@ type RepostError = GetByApIdError | 'already-reposted' | InteractionError;
 export type DeletePostError = GetByApIdError | 'not-author';
 
 type UpdatePostError = 'post-not-found' | 'not-author';
+
+export type CreateQuoteError =
+    | VerificationError
+    | GetByApIdError
+    | InteractionError
+    | 'quote-not-allowed';
+
+export type QuoteResponseError =
+    | { type: 'post-not-found'; postApId: URL }
+    | { type: 'quote-not-pending'; postApId: URL }
+    | { type: 'not-quoted-author'; actorApId: URL }
+    | { type: 'authorization-unverified'; failure: string };
+
+/** The quoted author's answer to one of our QuoteRequests */
+export interface QuoteResponse {
+    /** Our quoting post (the request's `instrument`) */
+    quotingApId: URL;
+    /** The quoted post (the request's `object`) */
+    quotedApId: URL;
+    /** The actor that sent the Accept or Reject */
+    actorApId: URL;
+}
 
 export const INTERACTION_COUNTS_NOT_FOUND = 'interaction-counts-not-found';
 type UpdateInteractionCountsError =
@@ -118,6 +145,110 @@ export class PostService {
         return postAttachments;
     }
 
+    /**
+     * Get the post that `object` quotes, but only when its author approved the
+     * quote with a QuoteAuthorization (FEP-044f). Unapproved quotes are stored
+     * as plain posts; their content keeps the inline "RE:" link the quoting
+     * server adds for clients without quote support.
+     *
+     * The quoted post is stored without resolving its own quote. That limits
+     * the lookup to one level and rules out cycles.
+     */
+    private async getApprovedQuote(
+        object: Note | Article,
+        context: FedifyContext,
+        documentLoader: DocumentLoader,
+    ): Promise<ApprovedQuote | null> {
+        if (!object.quoteId) {
+            return null;
+        }
+
+        if (!object.quoteAuthorizationId) {
+            this.logger.info('Ignoring quote without authorization', {
+                postApId: object.id?.href,
+                quoteApId: object.quoteId.href,
+            });
+            return null;
+        }
+
+        const quotedResult = await this.getByApId(object.quoteId, {
+            resolveQuote: false,
+        });
+        if (isError(quotedResult)) {
+            this.logger.info('Failed to get quoted post', {
+                postApId: object.id?.href,
+                quoteApId: object.quoteId.href,
+                error: getError(quotedResult),
+            });
+            return null;
+        }
+
+        const quoted = getValue(quotedResult);
+        if (Post.isDeleted(quoted)) {
+            return null;
+        }
+
+        const verification = await quoteInteraction.verifyAuthorization(
+            context,
+            {
+                authorization: object.quoteAuthorizationId,
+                interactingObject: object,
+                interactionTarget: quoted.apId,
+                attributedTo: quoted.author.apId,
+                documentLoader,
+            },
+        );
+        if (!verification.verified) {
+            this.logger.info('Quote authorization failed verification', {
+                postApId: object.id?.href,
+                quoteApId: object.quoteId.href,
+                failure: verification.failure.type,
+            });
+            return null;
+        }
+
+        return { post: quoted, authorization: verification.authorizationId };
+    }
+
+    /**
+     * Attach a quote that its author approved after we stored the quoting
+     * post. Mastodon sends the `Create` while the quote is still pending and
+     * an `Update` with the `quoteAuthorization` once it is approved.
+     *
+     * Only the quote is taken from the update; other edits are ignored.
+     */
+    async attachApprovedQuote(object: Note | Article): Promise<void> {
+        if (!object.id || !object.quoteId) {
+            return;
+        }
+
+        const post = await this.postRepository.getByApId(object.id);
+        if (!post || post.quote !== null || Post.isDeleted(post)) {
+            return;
+        }
+
+        if (object.attributionId?.href !== post.author.apId.href) {
+            return;
+        }
+
+        const context = this.fedifyContextFactory.getFedifyContext();
+        const documentLoader = await context.getDocumentLoader({
+            identifier: 'index',
+        });
+
+        const approvedQuote = await this.getApprovedQuote(
+            object,
+            context,
+            documentLoader,
+        );
+        if (!approvedQuote) {
+            return;
+        }
+
+        post.setQuote(approvedQuote);
+        await this.postRepository.save(post);
+    }
+
     private async getMentionedAccounts(
         object: Note | Article,
     ): Promise<Mention[]> {
@@ -159,7 +290,10 @@ export class PostService {
      * Get a post by its ActivityPub ID.
      * TODO: Update to use error objects instead of string literals - @see ADR-0005
      */
-    async getByApId(id: URL): Promise<Result<Post, GetByApIdError>> {
+    async getByApId(
+        id: URL,
+        { resolveQuote = true }: { resolveQuote?: boolean } = {},
+    ): Promise<Result<Post, GetByApIdError>> {
         const post = await this.postRepository.getByApId(id);
         // Return the stored post as-is. Sensitive/content-warning (like
         // content and attachments) are classified at first ingest and not
@@ -232,6 +366,10 @@ export class PostService {
             }
         }
 
+        const quote = resolveQuote
+            ? await this.getApprovedQuote(foundObject, context, documentLoader)
+            : null;
+
         const mentions = await this.getMentionedAccounts(foundObject);
 
         const sensitive = foundObject.sensitive === true;
@@ -252,6 +390,7 @@ export class PostService {
             url: foundObject.url instanceof URL ? foundObject.url : id,
             apId: id,
             inReplyTo,
+            quote,
             mentions,
             attachments: await this.getPostAttachments(foundObject),
         });
@@ -389,6 +528,195 @@ export class PostService {
         await this.postRepository.save(post);
 
         return ok(post);
+    }
+
+    /**
+     * Create a note that quotes another post (FEP-044f). The quote starts
+     * out pending: publishing the note sends the quoted author a
+     * QuoteRequest, and the quote is approved or dropped by their answer.
+     */
+    async createQuote(
+        account: Account,
+        content: string,
+        quotedApId: URL,
+        images: ImageAttachment[] = [],
+    ): Promise<Result<Post, CreateQuoteError>> {
+        for (const image of images) {
+            const result = await this.imageStorageService.verifyFileUrl(
+                image.url,
+            );
+            if (isError(result)) {
+                return result;
+            }
+        }
+
+        const quotedResult = await this.getByApId(quotedApId);
+        if (isError(quotedResult)) {
+            return quotedResult;
+        }
+        const quoted = getValue(quotedResult);
+
+        if (Post.isDeleted(quoted)) {
+            return error('not-a-post');
+        }
+
+        const canInteract = await this.moderationService.canInteractWithAccount(
+            account.id,
+            quoted.author.id,
+        );
+        if (!canInteract) {
+            return error('cannot-interact');
+        }
+
+        const policyResult = await this.evaluateQuotePolicy(account, quoted);
+        if (isError(policyResult)) {
+            return policyResult;
+        }
+
+        const mentions = await this.getMentionsFromContent(content);
+
+        const post = Post.createNote(
+            account,
+            content,
+            images,
+            mentions,
+            quoted,
+        );
+
+        await this.postRepository.save(post);
+
+        return ok(post);
+    }
+
+    /**
+     * Check the quoted post's published `canQuote` policy before quoting it,
+     * so we don't publish quotes that its author can never approve. Posts
+     * without a policy only allow their author to quote them.
+     */
+    private async evaluateQuotePolicy(
+        account: Account,
+        quoted: Post,
+    ): Promise<Result<true, 'upstream-error' | 'quote-not-allowed'>> {
+        const context = this.fedifyContextFactory.getFedifyContext();
+
+        let subject: Note | Article;
+        if (quoted.author.isInternal) {
+            ({ fedifyObject: subject } = await getFedifyObjectForPost(
+                quoted,
+                context,
+            ));
+        } else {
+            const documentLoader = await context.getDocumentLoader({
+                identifier: 'index',
+            });
+            const found = await lookupObject(quoted.apId, { documentLoader });
+            if (!(found instanceof Note) && !(found instanceof Article)) {
+                return error('upstream-error');
+            }
+            subject = found;
+        }
+
+        const decision = await quoteInteraction.evaluatePolicy(context, {
+            subject,
+            requester: account.apId,
+        });
+        if (decision.result === 'denied') {
+            this.logger.info('Quote denied by policy', {
+                quotedApId: quoted.apId.href,
+                reason: decision.reason.type,
+            });
+            return error('quote-not-allowed');
+        }
+
+        return ok(true);
+    }
+
+    /**
+     * Verifies the authorization before saving. Saving sends our followers
+     * an `Update` carrying it.
+     */
+    async approvePendingQuote(
+        response: QuoteResponse,
+        authorization: URL,
+    ): Promise<Result<Post, QuoteResponseError>> {
+        const pendingResult = await this.getPendingQuote(response);
+        if (isError(pendingResult)) {
+            return pendingResult;
+        }
+        const { post, quoted } = getValue(pendingResult);
+
+        const context = this.fedifyContextFactory.getFedifyContext();
+        const verification = await quoteInteraction.verifyAuthorization(
+            context,
+            {
+                authorization,
+                interactingObject: post.apId,
+                interactionTarget: quoted.apId,
+                attributedTo: quoted.author.apId,
+                documentLoader: await context.getDocumentLoader({
+                    identifier: 'index',
+                }),
+            },
+        );
+        if (!verification.verified) {
+            return error({
+                type: 'authorization-unverified',
+                failure: verification.failure.type,
+            });
+        }
+
+        post.approveQuote(verification.authorizationId);
+        await this.postRepository.save(post);
+
+        return ok(post);
+    }
+
+    /** Saving sends our followers an `Update` without the quote. */
+    async rejectPendingQuote(
+        response: QuoteResponse,
+    ): Promise<Result<Post, QuoteResponseError>> {
+        const pendingResult = await this.getPendingQuote(response);
+        if (isError(pendingResult)) {
+            return pendingResult;
+        }
+        const { post } = getValue(pendingResult);
+
+        post.removeQuote();
+        await this.postRepository.save(post);
+
+        return ok(post);
+    }
+
+    private async getPendingQuote({
+        quotingApId,
+        quotedApId,
+        actorApId,
+    }: QuoteResponse): Promise<
+        Result<{ post: Post; quoted: Post }, QuoteResponseError>
+    > {
+        const post = await this.postRepository.getByApId(quotingApId);
+        if (!post || Post.isDeleted(post) || !post.author.isInternal) {
+            return error({ type: 'post-not-found', postApId: quotingApId });
+        }
+
+        if (
+            !post.quote ||
+            !post.isQuotePending ||
+            post.quote.apId.href !== quotedApId.href
+        ) {
+            return error({ type: 'quote-not-pending', postApId: quotingApId });
+        }
+
+        const quoted = await this.postRepository.getById(post.quote.id);
+        if (!quoted) {
+            return error({ type: 'post-not-found', postApId: quotedApId });
+        }
+
+        if (quoted.author.apId.href !== actorApId.href) {
+            return error({ type: 'not-quoted-author', actorApId });
+        }
+
+        return ok({ post, quoted });
     }
 
     async likePost(

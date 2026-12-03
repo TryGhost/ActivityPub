@@ -6,6 +6,8 @@ import {
     Create,
     Note as FedifyNote,
     Image,
+    InteractionPolicy,
+    InteractionRule,
     Mention,
     PUBLIC_COLLECTION,
     Update,
@@ -14,9 +16,47 @@ import {
 import type { Account } from '@/account/account.entity';
 import { getAccountHandleHost } from '@/account/utils';
 import type { FedifyContext } from '@/app';
-import { type Post, PostType } from '@/post/post.entity';
+import { Audience, type Post, PostType } from '@/post/post.entity';
 
-async function getFedifyObjectForPost(
+function createPublicQuotePolicy(): InteractionPolicy {
+    return new InteractionPolicy({
+        canQuote: new InteractionRule({
+            automaticApproval: PUBLIC_COLLECTION,
+        }),
+    });
+}
+
+/**
+ * Builds the FEP-044f interaction policy advertised on a post. Public posts
+ * let anyone quote them with automatic approval. Other posts carry no policy,
+ * which other servers read as "only the author can quote".
+ */
+export function getInteractionPolicyForPost(
+    post: Pick<Post, 'audience'>,
+): InteractionPolicy | null {
+    return post.audience === Audience.Public ? createPublicQuotePolicy() : null;
+}
+
+/**
+ * Adds the quote policy to a stored Note or Article that predates quote
+ * support, so older public posts are served with the same policy as new ones.
+ * Public objects are the ones addressed to the Public collection.
+ */
+export function withInteractionPolicy<T extends FedifyNote | Article>(
+    object: T | null,
+): T | null {
+    if (!object || object.interactionPolicy) {
+        return object;
+    }
+
+    if (!object.toIds.some((id) => id.href === PUBLIC_COLLECTION.href)) {
+        return object;
+    }
+
+    return object.clone({ interactionPolicy: createPublicQuotePolicy() }) as T;
+}
+
+export async function getFedifyObjectForPost(
     post: Post,
     ctx: FedifyContext,
     replyTarget: URL | null = null,
@@ -63,6 +103,11 @@ async function getFedifyObjectForPost(
             tags: mentions,
             to: PUBLIC_COLLECTION,
             ccs: ccs,
+            interactionPolicy: getInteractionPolicyForPost(post),
+            // FEP-044f: the authorization is added once the quoted author
+            // approves, and the quote is dropped if they reject it
+            quote: post.quote?.apId ?? null,
+            quoteAuthorization: post.quote?.authorization ?? null,
         });
     } else if (post.type === PostType.Article) {
         const preview = new FedifyNote({
@@ -84,6 +129,7 @@ async function getFedifyObjectForPost(
             url: post.url,
             to: PUBLIC_COLLECTION,
             ccs: ccs,
+            interactionPolicy: getInteractionPolicyForPost(post),
         });
     } else {
         throw new Error(`Unsupported post type: ${post.type}`);

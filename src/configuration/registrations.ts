@@ -19,6 +19,8 @@ import { CreateHandler } from '@/activity-handlers/create.handler';
 import { DeleteHandler } from '@/activity-handlers/delete.handler';
 import { FollowHandler } from '@/activity-handlers/follow.handler';
 import { MoveHandler } from '@/activity-handlers/move.handler';
+import { QuoteRequestHandler } from '@/activity-handlers/quote-request.handler';
+import { QuoteResponseHandler } from '@/activity-handlers/quote-response.handler';
 import { UpdateHandler } from '@/activity-handlers/update.handler';
 import { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { FediverseBridge } from '@/activitypub/fediverse-bridge';
@@ -26,6 +28,8 @@ import { FollowersService } from '@/activitypub/followers.service';
 import { NodeInfoDispatcher } from '@/activitypub/nodeinfo.dispatcher';
 import { NodeInfoService } from '@/activitypub/nodeinfo.service';
 import { DeleteDispatcher } from '@/activitypub/object-dispatchers/delete.dispatcher';
+import { QuoteAuthorizationDispatcher } from '@/activitypub/object-dispatchers/quote-authorization.dispatcher';
+import { QuoteRequestDispatcher } from '@/activitypub/object-dispatchers/quote-request.dispatcher';
 import type { ContextData } from '@/app';
 import { AsyncEvents } from '@/core/events';
 import {
@@ -75,6 +79,7 @@ import { AccountSearchView } from '@/http/api/views/account.search.view';
 import { AccountView } from '@/http/api/views/account.view';
 import { BlocksView } from '@/http/api/views/blocks.view';
 import { ExploreView } from '@/http/api/views/explore.view';
+import { QuotedPostView } from '@/http/api/views/quoted-post.view';
 import { RecommendationsView } from '@/http/api/views/recommendations.view';
 import { ReplyChainView } from '@/http/api/views/reply.chain.view';
 import { TopicView } from '@/http/api/views/topic.view';
@@ -453,6 +458,7 @@ export function registerDependencies(
         asClass(AccountSearchView).singleton(),
     );
     container.register('blocksView', asClass(BlocksView).singleton());
+    container.register('quotedPostView', asClass(QuotedPostView).singleton());
     container.register('replyChainView', asClass(ReplyChainView).singleton());
 
     container.register('blockController', asClass(BlockController).singleton());
@@ -466,10 +472,26 @@ export function registerDependencies(
     container.register('deleteHandler', asClass(DeleteHandler).singleton());
     container.register('followHandler', asClass(FollowHandler).singleton());
     container.register('moveHandler', asClass(MoveHandler).singleton());
+    container.register(
+        'quoteRequestHandler',
+        asClass(QuoteRequestHandler).singleton(),
+    );
+    container.register(
+        'quoteResponseHandler',
+        asClass(QuoteResponseHandler).singleton(),
+    );
     container.register('updateHandler', asClass(UpdateHandler).singleton());
     container.register(
         'deleteDispatcher',
         asClass(DeleteDispatcher).singleton(),
+    );
+    container.register(
+        'quoteAuthorizationDispatcher',
+        asClass(QuoteAuthorizationDispatcher).singleton(),
+    );
+    container.register(
+        'quoteRequestDispatcher',
+        asClass(QuoteRequestDispatcher).singleton(),
     );
 
     container.register(

@@ -23,6 +23,8 @@ import {
     Like,
     Move,
     Note,
+    QuoteAuthorization,
+    QuoteRequest,
     Reject,
     Undo,
     Update,
@@ -59,11 +61,15 @@ import type { CreateHandler } from '@/activity-handlers/create.handler';
 import type { DeleteHandler } from '@/activity-handlers/delete.handler';
 import type { FollowHandler } from '@/activity-handlers/follow.handler';
 import type { MoveHandler } from '@/activity-handlers/move.handler';
+import type { QuoteRequestHandler } from '@/activity-handlers/quote-request.handler';
+import { QuoteResponseHandler } from '@/activity-handlers/quote-response.handler';
 import type { UpdateHandler } from '@/activity-handlers/update.handler';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import type { FediverseBridge } from '@/activitypub/fediverse-bridge';
 import type { NodeInfoDispatcher } from '@/activitypub/nodeinfo.dispatcher';
 import type { DeleteDispatcher } from '@/activitypub/object-dispatchers/delete.dispatcher';
+import type { QuoteAuthorizationDispatcher } from '@/activitypub/object-dispatchers/quote-authorization.dispatcher';
+import type { QuoteRequestDispatcher } from '@/activitypub/object-dispatchers/quote-request.dispatcher';
 import { container } from '@/configuration/container';
 import { registerDependencies } from '@/configuration/registrations';
 import { knex } from '@/db';
@@ -101,6 +107,7 @@ import type { createIncomingPubSubMessageHandler } from '@/events/pubsub-http';
 import type { FeedUpdateService } from '@/feed/feed-update.service';
 import type { FlagService } from '@/flag/flag.service';
 import type { GhostPostService } from '@/ghost/ghost-post.service';
+import { withInteractionPolicy } from '@/helpers/activitypub/activity';
 import { getTraceContext } from '@/helpers/context-header';
 import { isLocalEnvironment } from '@/helpers/environment';
 import { AccountController } from '@/http/api/account.controller';
@@ -151,6 +158,7 @@ import { PostDerepostedEvent } from '@/post/post-dereposted.event';
 import type { PostInteractionCountsService } from '@/post/post-interaction-counts.service';
 import { PostInteractionCountsUpdateRequestedEvent } from '@/post/post-interaction-counts-update-requested.event';
 import { PostLikedEvent } from '@/post/post-liked.event';
+import { PostQuotedEvent } from '@/post/post-quoted.event';
 import { PostRepostedEvent } from '@/post/post-reposted.event';
 import { PostUpdatedEvent } from '@/post/post-updated.event';
 import type { Site } from '@/site/site.service';
@@ -294,6 +302,7 @@ for (const event of [
     PostDerepostedEvent,
     PostInteractionCountsUpdateRequestedEvent,
     PostLikedEvent,
+    PostQuotedEvent,
     PostRepostedEvent,
     PostUpdatedEvent,
 ]) {
@@ -381,6 +390,12 @@ inboxListener
         Accept,
         ensureCorrectContext(
             spanWrapper((ctx: FedifyContext, activity: Accept) => {
+                if (QuoteResponseHandler.isQuoteResponse(ctx, activity)) {
+                    return container
+                        .resolve<QuoteResponseHandler>('quoteResponseHandler')
+                        .handleAccept(ctx, activity);
+                }
+
                 const acceptHandler =
                     container.resolve<ReturnType<typeof createAcceptHandler>>(
                         'acceptHandler',
@@ -472,6 +487,35 @@ inboxListener
             }),
         ),
     )
+    .onError(inboxErrorHandler)
+    .on(
+        QuoteRequest,
+        ensureCorrectContext(
+            spanWrapper((ctx: FedifyContext, activity: QuoteRequest) => {
+                const quoteRequestHandler =
+                    container.resolve<QuoteRequestHandler>(
+                        'quoteRequestHandler',
+                    );
+                return quoteRequestHandler.handle(ctx, activity);
+            }),
+        ),
+    )
+    .onError(inboxErrorHandler)
+    .on(
+        Reject,
+        ensureCorrectContext(
+            spanWrapper(async (ctx: FedifyContext, activity: Reject) => {
+                // Rejects of anything other than our QuoteRequests are ignored
+                if (!QuoteResponseHandler.isQuoteResponse(ctx, activity)) {
+                    return;
+                }
+
+                return container
+                    .resolve<QuoteResponseHandler>('quoteResponseHandler')
+                    .handleReject(ctx, activity);
+            }),
+        ),
+    )
     .onError(inboxErrorHandler);
 
 globalFedify
@@ -554,12 +598,16 @@ globalFedify
 globalFedify.setObjectDispatcher(
     Article,
     '/.ghost/activitypub/article/{id}',
-    spanWrapper(articleDispatcher),
+    spanWrapper(async (ctx: FedifyRequestContext, data: Record<'id', string>) =>
+        withInteractionPolicy(await articleDispatcher(ctx, data)),
+    ),
 );
 globalFedify.setObjectDispatcher(
     Note,
     '/.ghost/activitypub/note/{id}',
-    spanWrapper(noteDispatcher),
+    spanWrapper(async (ctx: FedifyRequestContext, data: Record<'id', string>) =>
+        withInteractionPolicy(await noteDispatcher(ctx, data)),
+    ),
 );
 globalFedify.setObjectDispatcher(
     Follow,
@@ -614,6 +662,26 @@ globalFedify.setObjectDispatcher(
     Move,
     '/.ghost/activitypub/move/{id}',
     spanWrapper(dispatchMoveActivity),
+);
+globalFedify.setObjectDispatcher(
+    QuoteAuthorization,
+    '/.ghost/activitypub/quote-authorization/{id}',
+    spanWrapper((ctx: FedifyRequestContext, data: Record<'id', string>) => {
+        const quoteAuthorizationDispatcher =
+            container.resolve<QuoteAuthorizationDispatcher>(
+                'quoteAuthorizationDispatcher',
+            );
+        return quoteAuthorizationDispatcher.dispatch(ctx, data);
+    }),
+);
+globalFedify.setObjectDispatcher(
+    QuoteRequest,
+    '/.ghost/activitypub/quote-request/{id}',
+    spanWrapper((ctx: FedifyRequestContext, data: Record<'id', string>) => {
+        const quoteRequestDispatcher =
+            container.resolve<QuoteRequestDispatcher>('quoteRequestDispatcher');
+        return quoteRequestDispatcher.dispatch(ctx, data);
+    }),
 );
 globalFedify.setNodeInfoDispatcher(
     '/.ghost/activitypub/nodeinfo/2.1',

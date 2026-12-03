@@ -4,7 +4,8 @@ import z from 'zod';
 import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import { error, ok, type Result } from '@/core/result';
 import { normalizePlainText, sanitizeHtmlForInline } from '@/helpers/html';
-import type { PostDTO } from '@/http/api/types';
+import type { PostDTO, QuotedPostDTO } from '@/http/api/types';
+import type { QuotedPostView } from '@/http/api/views/quoted-post.view';
 import { PostType } from '@/post/post.entity';
 
 type ReplyChain = {
@@ -44,6 +45,7 @@ const PostRowSchema = z.object({
     post_ap_id: z.string(),
     post_in_reply_to: z.number().nullable(),
     post_thread_root: z.number().nullable(),
+    post_quote: z.number().nullable(),
     post_attachments: z
         .array(
             z.object({
@@ -72,11 +74,15 @@ export class ReplyChainView {
     static readonly MAX_CHILDREN_COUNT = 10;
     static readonly MAX_CHILDREN_DEPTH = 5;
 
-    constructor(private readonly db: Knex) {}
+    constructor(
+        private readonly db: Knex,
+        private readonly quotedPostView: QuotedPostView,
+    ) {}
 
     private mapToPostDTO(
         result: PostRow,
         contextAccountId: number,
+        quotes: Map<number, QuotedPostDTO>,
         sanitize: (content: string) => string = sanitizeHtmlForInline,
     ): PostDTO {
         // If the post is deleted, return it as a tombstone
@@ -118,6 +124,7 @@ export class ReplyChainView {
                 repostedByMe: false,
                 repostedBy: null,
                 inReplyTo: null,
+                quote: null,
             };
         }
 
@@ -165,6 +172,10 @@ export class ReplyChainView {
             repostedByMe: result.post_reposted_by_current_user === 1,
             repostedBy: null,
             inReplyTo: null,
+            quote:
+                result.post_quote === null
+                    ? null
+                    : (quotes.get(result.post_quote) ?? null),
         };
     }
 
@@ -228,6 +239,7 @@ export class ReplyChainView {
                     'posts.like_count as post_like_count',
                     'posts.in_reply_to as post_in_reply_to',
                     'posts.thread_root as post_thread_root',
+                    'posts.quote as post_quote',
                     this.db.raw(`
                     CASE
                         WHEN likes.account_id IS NOT NULL THEN 1
@@ -415,6 +427,12 @@ export class ReplyChainView {
             cursor,
         );
 
+        const quotes = await this.quotedPostView.getByIds(
+            [currentPost, ...ancestors, ...childrenAndChains].map(
+                (row) => row.post_quote,
+            ),
+            accountId,
+        );
         const allChildren: {
             post: PostDTO;
             chain: PostDTO[];
@@ -423,13 +441,13 @@ export class ReplyChainView {
         for (const post of childrenAndChains) {
             if (post.post_in_reply_to === currentPost.post_id) {
                 allChildren.push({
-                    post: this.mapToPostDTO(post, accountId),
+                    post: this.mapToPostDTO(post, accountId, quotes),
                     chain: [],
                     next: null,
                 });
             } else {
                 const current = allChildren[allChildren.length - 1];
-                current.chain.push(this.mapToPostDTO(post, accountId));
+                current.chain.push(this.mapToPostDTO(post, accountId, quotes));
             }
         }
 
@@ -447,13 +465,14 @@ export class ReplyChainView {
         return ok({
             ancestors: {
                 chain: ancestors.map((ancestor) =>
-                    this.mapToPostDTO(ancestor, accountId),
+                    this.mapToPostDTO(ancestor, accountId, quotes),
                 ),
                 hasMore: !!ancestors[0]?.post_in_reply_to,
             },
             post: this.mapToPostDTO(
                 currentPost,
                 accountId,
+                quotes,
                 forReader && currentPost.post_type === PostType.Article
                     ? (content) => content
                     : sanitizeHtmlForInline,

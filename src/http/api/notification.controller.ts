@@ -17,6 +17,7 @@ const notificationTypeMap: Record<number, NotificationDTO['type']> = {
     3: 'repost',
     4: 'follow',
     5: 'mention',
+    6: 'quote',
 };
 
 const postTypeMap: Record<number, 'article' | 'note'> = {

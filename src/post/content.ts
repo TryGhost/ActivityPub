@@ -144,6 +144,17 @@ export class ContentPreparer {
     }
 
     /**
+     * Prepend the FEP-044f fallback link to a quote's content. Servers that
+     * show the quote hide the `quote-inline` paragraph; others show the link.
+     */
+    static prependQuoteFallback(content: string, quotedUrl: URL) {
+        // URL.href percent-encodes quotes and angle brackets, leaving `&`
+        const href = quotedUrl.href.replaceAll('&', '&amp;');
+
+        return `<p class="quote-inline">RE: <a href="${href}">${href}</a></p>${content}`;
+    }
+
+    /**
      * Add paid content preview message to the content
      *
      * @param content Content to add the message to

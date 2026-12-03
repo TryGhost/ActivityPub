@@ -9,6 +9,7 @@ import { AsyncEvents } from '@/core/events';
 import { getError, getValue, isError } from '@/core/result';
 import type { AccountPosts } from '@/http/api/views/account.posts.view';
 import { AccountPostsView } from '@/http/api/views/account.posts.view';
+import { QuotedPostView } from '@/http/api/views/quoted-post.view';
 import { Audience, Post, PostType } from '@/post/post.entity';
 import { KnexPostRepository } from '@/post/post.repository.knex';
 import { createTestDb } from '@/test/db';
@@ -41,7 +42,11 @@ describe('AccountPostsView', () => {
         postRepository = new KnexPostRepository(db, events, logger);
         const fedifyContextFactory = new FedifyContextFactory();
 
-        viewer = new AccountPostsView(db, fedifyContextFactory);
+        viewer = new AccountPostsView(
+            db,
+            fedifyContextFactory,
+            new QuotedPostView(db),
+        );
 
         const [accountEntityTemp] =
             await fixtureManager.createInternalAccount();

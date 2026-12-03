@@ -5,12 +5,16 @@ import { Note, Person, Update } from '@fedify/vocab';
 import type { AccountService } from '@/account/account.service';
 import type { FedifyContext } from '@/app';
 import { error, ok } from '@/core/result';
+import type { PostService } from '@/post/post.service';
 import { UpdateHandler } from './update.handler';
 
 describe('UpdateHandler', () => {
     let handler: UpdateHandler;
     let accountService: {
         updateAccountByApId: ReturnType<typeof vi.fn>;
+    };
+    let postService: {
+        attachApprovedQuote: ReturnType<typeof vi.fn>;
     };
     let ctx: FedifyContext;
 
@@ -32,8 +36,13 @@ describe('UpdateHandler', () => {
             updateAccountByApId: vi.fn().mockResolvedValue(ok(true)),
         };
 
+        postService = {
+            attachApprovedQuote: vi.fn().mockResolvedValue(undefined),
+        };
+
         handler = new UpdateHandler(
             accountService as unknown as AccountService,
+            postService as unknown as PostService,
         );
     });
 
@@ -128,5 +137,42 @@ describe('UpdateHandler', () => {
         await handler.handle(ctx, update);
 
         expect(accountService.updateAccountByApId).not.toHaveBeenCalled();
+    });
+
+    it('attaches an approved quote when the author updates their post', async () => {
+        const note = new Note({
+            id: new URL('https://mastodon.example/notes/1'),
+            attribution: aliceApId,
+            content: 'Hello',
+        });
+        const update = new Update({
+            id: new URL('https://mastodon.example/notes/1#updates/1'),
+            actor: aliceApId,
+            object: note,
+        });
+
+        await handler.handle(ctx, update);
+
+        expect(postService.attachApprovedQuote).toHaveBeenCalledTimes(1);
+        expect(postService.attachApprovedQuote.mock.calls[0][0].id.href).toBe(
+            'https://mastodon.example/notes/1',
+        );
+        expect(accountService.updateAccountByApId).not.toHaveBeenCalled();
+    });
+
+    it('ignores post updates from someone other than the author', async () => {
+        const update = new Update({
+            id: new URL('https://ghost.example/notes/1#updates/1'),
+            actor: bobApId,
+            object: new Note({
+                id: new URL('https://mastodon.example/notes/1'),
+                attribution: aliceApId,
+                content: 'Hello',
+            }),
+        });
+
+        await handler.handle(ctx, update);
+
+        expect(postService.attachApprovedQuote).not.toHaveBeenCalled();
     });
 });

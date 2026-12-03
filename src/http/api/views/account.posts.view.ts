@@ -6,7 +6,8 @@ import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { error, getValue, isError, ok, type Result } from '@/core/result';
 import { normalizePlainText, sanitizeHtmlForInline } from '@/helpers/html';
-import type { PostDTO } from '@/http/api/types';
+import type { PostDTO, QuotedPostDTO } from '@/http/api/types';
+import type { QuotedPostView } from '@/http/api/views/quoted-post.view';
 import { ContentPreparer } from '@/post/content';
 import {
     classifySummary,
@@ -51,6 +52,7 @@ interface BaseGetProfileDataResultRow {
     post_repost_count: number;
     post_reposted_by_current_user: 0 | 1;
     post_ap_id: string;
+    post_quote: number | null;
     post_attachments: {
         type: string | null;
         mediaType: string | null;
@@ -149,6 +151,7 @@ export class AccountPostsView {
     constructor(
         private readonly db: Knex,
         private readonly fedifyContextFactory: FedifyContextFactory,
+        private readonly quotedPostView: QuotedPostView,
     ) {}
 
     async getPostsByApId(
@@ -231,6 +234,7 @@ export class AccountPostsView {
                     END AS post_reposted_by_current_user
                 `),
                 'posts.ap_id as post_ap_id',
+                'posts.quote as post_quote',
                 // Author fields
                 'author_account.id as author_id',
                 'author_account.ap_id as author_ap_id',
@@ -359,10 +363,16 @@ export class AccountPostsView {
         const hasMore = results.length > limit;
         const paginatedResults = results.slice(0, limit);
         const lastResult = paginatedResults[paginatedResults.length - 1];
+        const quotes = await this.quotedPostView.getByIds(
+            paginatedResults.map(
+                (result: GetProfileDataResultRow) => result.post_quote,
+            ),
+            contextAccountId,
+        );
 
         return ok({
             results: paginatedResults.map((result: GetProfileDataResultRow) =>
-                this.mapToPostDTO(result, contextAccountId),
+                this.mapToPostDTO(result, contextAccountId, quotes),
             ),
             nextCursor:
                 hasMore && lastResult ? lastResult.outbox_published_at : null,
@@ -700,6 +710,7 @@ export class AccountPostsView {
                     END AS post_reposted_by_current_user`,
                 ),
                 'posts.ap_id as post_ap_id',
+                'posts.quote as post_quote',
                 // Author fields
                 'author_account.id as author_id',
                 'author_account.ap_id as author_ap_id',
@@ -769,10 +780,16 @@ export class AccountPostsView {
         const hasMore = results.length > limit;
         const paginatedResults = results.slice(0, limit);
         const lastResult = paginatedResults[paginatedResults.length - 1];
+        const quotes = await this.quotedPostView.getByIds(
+            paginatedResults.map(
+                (result: GetProfileDataResultRow) => result.post_quote,
+            ),
+            accountId,
+        );
 
         return {
             results: paginatedResults.map((result: GetProfileDataResultRow) =>
-                this.mapToPostDTO(result, accountId),
+                this.mapToPostDTO(result, accountId, quotes),
             ),
             nextCursor: hasMore ? lastResult.likes_id.toString() : null,
         };
@@ -782,11 +799,13 @@ export class AccountPostsView {
      * Map a database result row to a PostDTO
      * @param result - The database result row
      * @param contextAccountId - The ID of the account that is viewing the posts
+     * @param quotes - Quoted posts keyed by post ID, from QuotedPostView
      * @returns A PostDTO
      */
     mapToPostDTO(
         result: GetProfileDataResultRow,
         contextAccountId: number,
+        quotes: Map<number, QuotedPostDTO>,
     ): PostDTO {
         return {
             id: result.post_ap_id,
@@ -849,6 +868,10 @@ export class AccountPostsView {
                   }
                 : null,
             inReplyTo: this.mapInReplyTo(result),
+            quote:
+                result.post_quote === null
+                    ? null
+                    : (quotes.get(result.post_quote) ?? null),
         };
     }
 
@@ -964,6 +987,9 @@ export class AccountPostsView {
             inReplyTo: parentId
                 ? { id: parentId, type: null, author: null }
                 : null,
+            // Posts fetched from a remote outbox are not stored, so their
+            // quotes have not been verified
+            quote: null,
         };
     }
 
