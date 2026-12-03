@@ -1001,6 +1001,28 @@ describe('AccountService', () => {
         });
     });
 
+    describe('getByApId', () => {
+        it('does not store an account when the fetched actor has a different id', async () => {
+            const requestedId = new URL('https://remote.invalid/actor');
+            const otherId = new URL('https://other.invalid/actor');
+            const createExternalAccount = vi.spyOn(
+                accountService,
+                'createExternalAccount',
+            );
+
+            vi.mocked(isActor).mockReturnValueOnce(true);
+            vi.mocked(lookupObject).mockResolvedValue(
+                new Person({ id: otherId }),
+            );
+            vi.mocked(knexAccountRepository.getByApId).mockResolvedValue(null);
+
+            const result = await accountService.getByApId(requestedId);
+
+            expect(result).toBeNull();
+            expect(createExternalAccount).not.toHaveBeenCalled();
+        });
+    });
+
     describe('ensureByApId', () => {
         it('keeps canonical ID resolution available only for non-exact lookups', async () => {
             const requestedId = new URL('https://remote.invalid/profile');

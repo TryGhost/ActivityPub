@@ -7,6 +7,7 @@ import type { AccountService } from '@/account/account.service';
 import type { FedifyContext } from '@/app';
 import { error, ok } from '@/core/result';
 import type { ModerationService } from '@/moderation/moderation.service';
+import { redirectingDocumentLoader } from '@/test/fedify-context-test-helpers';
 import { FollowHandler } from './follow.handler';
 
 describe('FollowHandler', () => {
@@ -213,6 +214,50 @@ describe('FollowHandler', () => {
 
         it('ignores a Follow whose object is not one of our actors', async () => {
             vi.mocked(mockContext.parseUri).mockReturnValue(null);
+
+            await handler.handle(mockContext, await createFollow());
+
+            expect(mockAccountService.followAccount).not.toHaveBeenCalled();
+            expect(sendActivity).not.toHaveBeenCalled();
+        });
+
+        it('ignores a Follow whose actor URL resolves to a different actor', async () => {
+            const follow = new Follow({
+                id: new URL('https://attacker.example/follows/1'),
+                actor: new URL('https://attacker.example/actor'),
+                object: new URL(ourApId),
+            });
+            Object.assign(mockContext, {
+                documentLoader: redirectingDocumentLoader({
+                    id: aliceApId,
+                    type: 'Person',
+                }),
+            });
+
+            await handler.handle(mockContext, follow);
+
+            expect(mockAccountService.ensureByApId).not.toHaveBeenCalled();
+            expect(mockAccountService.followAccount).not.toHaveBeenCalled();
+            expect(sendActivity).not.toHaveBeenCalled();
+        });
+
+        it('ignores a Follow when the follower id resolves to a different account', async () => {
+            const otherAccount = {
+                id: 3,
+                apId: new URL('https://other.example/users/bob'),
+            } as unknown as Account;
+            // Simulates ensureByApId fetching the sender and finding another
+            // actor's document: only a non-exact lookup follows it
+            vi.mocked(mockAccountService.ensureByApId).mockImplementation(
+                async (apId: URL, options?: { exact?: boolean }) => {
+                    if (apId.href === ourApId) {
+                        return ok(ourAccount);
+                    }
+                    return options?.exact
+                        ? (error('invalid-data') as never)
+                        : ok(otherAccount);
+                },
+            );
 
             await handler.handle(mockContext, await createFollow());
 

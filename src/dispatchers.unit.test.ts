@@ -1,7 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { exportJwk } from '@fedify/fedify';
-import { Accept, Announce, Create, Follow, Person, Undo } from '@fedify/vocab';
+import {
+    Accept,
+    Announce,
+    Create,
+    Follow,
+    Group,
+    Like,
+    Note,
+    Person,
+    PUBLIC_COLLECTION,
+    Undo,
+} from '@fedify/vocab';
 
 import type { Account, AccountEntity } from '@/account/account.entity';
 import type { AccountService } from '@/account/account.service';
@@ -17,10 +28,12 @@ import { error, ok } from '@/core/result';
 import {
     actorDispatcher,
     createAcceptHandler,
+    createAnnounceHandler,
     createFollowersCounter,
     createFollowersDispatcher,
     createFollowingCounter,
     createFollowingDispatcher,
+    createLikeHandler,
     createOutboxCounter,
     createOutboxDispatcher,
     createUndoHandler,
@@ -28,18 +41,30 @@ import {
     likedDispatcher,
 } from '@/dispatchers';
 import type { HostDataContextLoader } from '@/http/host-data-context-loader';
+import { lookupObject } from '@/lookup-helpers';
 import type { ModerationService } from '@/moderation/moderation.service';
 import { OutboxType, Post, PostType } from '@/post/post.entity';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import type { PostService } from '@/post/post.service';
 import type { Site } from '@/site/site.service';
 import { generateTestCryptoKeyPair } from '@/test/crypto-key-pair';
+import { redirectingDocumentLoader } from '@/test/fedify-context-test-helpers';
 
 vi.mock('@/app', () => ({
     fedify: {
         createContext: vi.fn(),
     },
 }));
+
+vi.mock('@/lookup-helpers', async (importOriginal) => {
+    const original = await importOriginal<typeof import('@/lookup-helpers')>();
+
+    return {
+        ...original,
+        lookupActor: vi.fn().mockResolvedValue(null),
+        lookupObject: vi.fn(),
+    };
+});
 
 describe('dispatchers', () => {
     let mockPost: Post;
@@ -1620,6 +1645,40 @@ describe('dispatchers', () => {
                 );
             });
 
+            it('ignores the Undo when the Announce actor URL resolves to a different actor', async () => {
+                const attackerUrl = new URL('https://attacker.example/actor');
+                vi.mocked(mockAccountService.getByApId).mockResolvedValue({
+                    id: 20,
+                } as unknown as Account);
+                const announce = new Announce({
+                    id: new URL('https://attacker.example/announces/1'),
+                    actor: attackerUrl,
+                    object: postUrl,
+                });
+                const undo = new Undo({
+                    id: new URL('https://attacker.example/undo/1'),
+                    actor: attackerUrl,
+                    object: announce,
+                });
+                Object.assign(undoCtx, {
+                    documentLoader: redirectingDocumentLoader({
+                        id: bobUrl.href,
+                        type: 'Person',
+                    }),
+                });
+
+                const handler = createUndoHandler(
+                    mockAccountService,
+                    mockPostRepository,
+                    mockPostService,
+                );
+                await handler(undoCtx, undo);
+
+                expect(mockAccountService.getByApId).not.toHaveBeenCalled();
+                expect(mockPostService.getByApId).not.toHaveBeenCalled();
+                expect(mockPostRepository.save).not.toHaveBeenCalled();
+            });
+
             it('ignores the Undo when the Announce actor differs from the Undo actor', async () => {
                 const announce = new Announce({
                     id: new URL('https://remote.example/announces/7'),
@@ -1801,6 +1860,62 @@ describe('dispatchers', () => {
             expect(mockAccountService.followAccount).not.toHaveBeenCalled();
         });
 
+        it('ignores an Accept whose actor URL resolves to the actor we followed', async () => {
+            await storeFollow(
+                new Follow({
+                    id: sentFollowId,
+                    actor: ghostUserUrl,
+                    object: aliceUrl,
+                }),
+            );
+            const accept = new Accept({
+                id: new URL('https://attacker.example/accepts/1'),
+                actor: new URL('https://attacker.example/actor'),
+                object: sentFollowId,
+            });
+            Object.assign(acceptCtx, {
+                documentLoader: redirectingDocumentLoader({
+                    id: aliceUrl.href,
+                    type: 'Person',
+                }),
+            });
+
+            const handler = createAcceptHandler(
+                mockAccountService,
+                mockModerationService,
+            );
+            await handler(acceptCtx, accept);
+
+            expect(mockAccountService.ensureByApId).not.toHaveBeenCalled();
+            expect(mockAccountService.followAccount).not.toHaveBeenCalled();
+        });
+
+        it('ignores an Accept when the sender id resolves to a different account', async () => {
+            await storeFollow(
+                new Follow({
+                    id: sentFollowId,
+                    actor: ghostUserUrl,
+                    object: aliceUrl,
+                }),
+            );
+            // Simulates ensureByApId fetching the sender and finding another
+            // actor's document: only a non-exact lookup follows it
+            vi.mocked(mockAccountService.ensureByApId).mockImplementation(
+                async (_apId: URL, options?: { exact?: boolean }) =>
+                    options?.exact
+                        ? (error('invalid-data') as never)
+                        : ok(otherActorAccount),
+            );
+
+            const handler = createAcceptHandler(
+                mockAccountService,
+                mockModerationService,
+            );
+            await handler(acceptCtx, acceptFrom(aliceUrl, sentFollowId));
+
+            expect(mockAccountService.followAccount).not.toHaveBeenCalled();
+        });
+
         it('ignores an Accept from an account we have blocked', async () => {
             await storeFollow(
                 new Follow({
@@ -1823,6 +1938,230 @@ describe('dispatchers', () => {
                 mockModerationService.canInteractWithAccount,
             ).toHaveBeenCalledWith(aliceAccount.id, localAccount.id);
             expect(mockAccountService.followAccount).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('createAnnounceHandler', () => {
+        let mockAccountService: AccountService;
+        let mockPostService: PostService;
+        let mockPostRepository: KnexPostRepository;
+        let mockHostDataContextLoader: HostDataContextLoader;
+        let announceCtx: FedifyContext;
+        let repostedPost: {
+            apId: URL;
+            addRepost: ReturnType<typeof vi.fn>;
+        };
+
+        const ghostUserUrl = new URL(
+            'https://ghost.example/.ghost/activitypub/users/index',
+        );
+        const attackerUrl = new URL('https://attacker.example/actor');
+        const groupUrl = new URL('https://group.example/groups/news');
+        const victimUrl = new URL('https://victim.example/users/index');
+        const postUrl = new URL(
+            'https://ghost.example/.ghost/activitypub/article/abc',
+        );
+        const groupAccount = { id: 30, apId: groupUrl } as Account;
+        const otherAccount = { id: 40, apId: victimUrl } as Account;
+
+        const createHandler = () =>
+            createAnnounceHandler(
+                mockAccountService,
+                mockPostService,
+                mockPostRepository,
+                mockHostDataContextLoader,
+            );
+
+        beforeEach(() => {
+            repostedPost = { apId: postUrl, addRepost: vi.fn() };
+
+            mockAccountService = {
+                getByApId: vi.fn().mockResolvedValue(otherAccount),
+                ensureByApId: vi.fn(),
+                getAccountByApId: vi.fn().mockResolvedValue({ id: 30 }),
+                getDefaultAccountForSite: vi
+                    .fn()
+                    .mockResolvedValue({ id: 1, apId: ghostUserUrl }),
+                checkIfAccountIsFollowing: vi.fn().mockResolvedValue(true),
+            } as unknown as AccountService;
+
+            mockPostService = {
+                getByApId: vi.fn().mockResolvedValue(ok(repostedPost)),
+                repostByApId: vi.fn(),
+            } as unknown as PostService;
+
+            mockPostRepository = {
+                save: vi.fn(),
+            } as unknown as KnexPostRepository;
+
+            mockHostDataContextLoader = {
+                loadDataForHost: vi
+                    .fn()
+                    .mockResolvedValue(
+                        ok({ site: mockSite, account: mockAccount }),
+                    ),
+            } as unknown as HostDataContextLoader;
+
+            announceCtx = {
+                host: 'ghost.example',
+                data: {
+                    logger: { info: vi.fn(), debug: vi.fn(), error: vi.fn() },
+                    globaldb: { get: vi.fn(), set: vi.fn() },
+                },
+            } as unknown as FedifyContext;
+        });
+
+        it('ignores an Announce whose actor URL resolves to a different actor', async () => {
+            vi.mocked(lookupObject).mockResolvedValue(
+                new Note({ id: postUrl }),
+            );
+            Object.assign(announceCtx, {
+                documentLoader: redirectingDocumentLoader({
+                    id: victimUrl.href,
+                    type: 'Person',
+                }),
+            });
+
+            await createHandler()(
+                announceCtx,
+                new Announce({
+                    id: new URL('https://attacker.example/announces/1'),
+                    actor: attackerUrl,
+                    object: postUrl,
+                }),
+            );
+
+            expect(mockAccountService.getByApId).not.toHaveBeenCalled();
+            expect(repostedPost.addRepost).not.toHaveBeenCalled();
+            expect(mockPostRepository.save).not.toHaveBeenCalled();
+        });
+
+        describe('announced Create', () => {
+            const createId = new URL('https://group.example/creates/1');
+            const announcedCreate = new Create({
+                id: createId,
+                actor: groupUrl,
+                object: postUrl,
+                to: PUBLIC_COLLECTION,
+            });
+
+            beforeEach(() => {
+                vi.mocked(lookupObject).mockResolvedValue(announcedCreate);
+            });
+
+            it('ignores a Group Announce whose actor URL resolves to a different group', async () => {
+                Object.assign(announceCtx, {
+                    documentLoader: redirectingDocumentLoader({
+                        id: groupUrl.href,
+                        type: 'Group',
+                    }),
+                });
+
+                await createHandler()(
+                    announceCtx,
+                    new Announce({
+                        id: new URL('https://attacker.example/announces/1'),
+                        actor: attackerUrl,
+                        object: announcedCreate,
+                    }),
+                );
+
+                expect(
+                    mockHostDataContextLoader.loadDataForHost,
+                ).not.toHaveBeenCalled();
+                expect(mockPostService.repostByApId).not.toHaveBeenCalled();
+            });
+
+            it('does not repost as a different account when the group id resolves elsewhere', async () => {
+                // Simulates ensureByApId fetching the group and finding another
+                // actor's document: only a non-exact lookup follows it
+                vi.mocked(mockAccountService.ensureByApId).mockImplementation(
+                    async (_apId: URL, options?: { exact?: boolean }) =>
+                        options?.exact
+                            ? (error('invalid-data') as never)
+                            : ok(otherAccount),
+                );
+
+                await createHandler()(
+                    announceCtx,
+                    new Announce({
+                        id: new URL('https://group.example/announces/1'),
+                        actor: new Group({ id: groupUrl }),
+                        object: announcedCreate,
+                    }),
+                );
+
+                expect(mockAccountService.ensureByApId).toHaveBeenCalledWith(
+                    groupUrl,
+                    { exact: true },
+                );
+                expect(repostedPost.addRepost).not.toHaveBeenCalled();
+                expect(mockPostService.repostByApId).not.toHaveBeenCalled();
+            });
+
+            it('reposts as the group when its id resolves to itself', async () => {
+                vi.mocked(mockAccountService.ensureByApId).mockResolvedValue(
+                    ok(groupAccount),
+                );
+
+                await createHandler()(
+                    announceCtx,
+                    new Announce({
+                        id: new URL('https://group.example/announces/1'),
+                        actor: new Group({ id: groupUrl }),
+                        object: announcedCreate,
+                    }),
+                );
+
+                expect(mockPostService.repostByApId).toHaveBeenCalledWith(
+                    groupAccount,
+                    postUrl,
+                );
+            });
+        });
+    });
+
+    describe('createLikeHandler', () => {
+        it('ignores a Like whose actor URL resolves to a different actor', async () => {
+            const likedPost = { addLike: vi.fn() };
+            const mockAccountService = {
+                getByApId: vi.fn().mockResolvedValue({ id: 40 }),
+            } as unknown as AccountService;
+            const mockPostService = {
+                getByApId: vi.fn().mockResolvedValue(ok(likedPost)),
+            } as unknown as PostService;
+            const mockPostRepository = {
+                save: vi.fn(),
+            } as unknown as KnexPostRepository;
+            const likeCtx = {
+                documentLoader: redirectingDocumentLoader({
+                    id: 'https://victim.example/users/index',
+                    type: 'Person',
+                }),
+                data: {
+                    logger: { info: vi.fn(), debug: vi.fn(), error: vi.fn() },
+                    globaldb: { get: vi.fn(), set: vi.fn() },
+                },
+            } as unknown as FedifyContext;
+
+            await createLikeHandler(
+                mockAccountService,
+                mockPostRepository,
+                mockPostService,
+            )(
+                likeCtx,
+                new Like({
+                    id: new URL('https://attacker.example/likes/1'),
+                    actor: new URL('https://attacker.example/actor'),
+                    object: new URL(
+                        'https://ghost.example/.ghost/activitypub/article/abc',
+                    ),
+                }),
+            );
+
+            expect(mockAccountService.getByApId).not.toHaveBeenCalled();
+            expect(likedPost.addLike).not.toHaveBeenCalled();
+            expect(mockPostRepository.save).not.toHaveBeenCalled();
         });
     });
 });

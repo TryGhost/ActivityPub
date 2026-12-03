@@ -4,6 +4,7 @@ import {
     Announce,
     Article,
     Create,
+    Delete,
     Note as FedifyNote,
     Update,
 } from '@fedify/vocab';
@@ -14,13 +15,17 @@ import {
     buildAnnounceActivityForPost,
     buildCreateActivityAndObjectFromPost,
     buildUpdateActivityAndObjectFromPost,
+    getInboxActor,
 } from '@/helpers/activitypub/activity';
 import { Audience, Post, PostType } from '@/post/post.entity';
 import {
     createTestExternalAccount,
     createTestInternalAccount,
 } from '@/test/account-entity-test-helpers';
-import { mockGetObjectUri } from '@/test/fedify-context-test-helpers';
+import {
+    mockGetObjectUri,
+    redirectingDocumentLoader,
+} from '@/test/fedify-context-test-helpers';
 
 vi.mock('node:crypto', async (importOriginal) => {
     const actual = await importOriginal<typeof import('node:crypto')>();
@@ -393,5 +398,54 @@ describe('Build activity', () => {
             expect(result).toBeInstanceOf(Announce);
             expect(result.objectId).toBe(articlePost.apId);
         });
+    });
+});
+
+describe('getInboxActor', () => {
+    const senderId = 'https://sender.example/users/alice';
+    const otherId = 'https://other.example/users/bob';
+
+    const deleteFrom = (actor: string | null) =>
+        new Delete({
+            id: new URL('https://sender.example/activities/1'),
+            actor: actor === null ? null : new URL(actor),
+            object: new URL('https://other.example/notes/1'),
+        });
+
+    it('returns the actor when the fetched actor has the activity actor id', async () => {
+        const ctx = {
+            documentLoader: redirectingDocumentLoader({
+                id: senderId,
+                type: 'Person',
+            }),
+        } as unknown as FedifyContext;
+
+        const actor = await getInboxActor(ctx, deleteFrom(senderId));
+
+        expect(actor?.id?.href).toBe(senderId);
+    });
+
+    it('returns null when the actor URL resolves to a different actor', async () => {
+        const ctx = {
+            documentLoader: redirectingDocumentLoader({
+                id: otherId,
+                type: 'Person',
+            }),
+        } as unknown as FedifyContext;
+
+        const actor = await getInboxActor(ctx, deleteFrom(senderId));
+
+        expect(actor).toBeNull();
+    });
+
+    it('returns null when the activity has no actor', async () => {
+        const ctx = {
+            documentLoader: vi.fn(),
+        } as unknown as FedifyContext;
+
+        const actor = await getInboxActor(ctx, deleteFrom(null));
+
+        expect(actor).toBeNull();
+        expect(ctx.documentLoader).not.toHaveBeenCalled();
     });
 });
