@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     if: always()
     steps:
-      - uses: tryghost/actions/actions/slack-build@092d770ffc99d32483573e667d95bbd4e51ca04a # main
+      - uses: tryghost/actions/actions/slack-build@7175649ed4bc01320b1352fda84fbd3dcb263f8a # main
         if: contains(needs.*.result, 'failure') && github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           status: failure
