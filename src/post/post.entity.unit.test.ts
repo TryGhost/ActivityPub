@@ -47,6 +47,35 @@ const internalAccount = async (id: number | null = 123) =>
     });
 
 describe('Post', () => {
+    it.each([
+        ['http://example.test/post', 'http://example.test/post'],
+        ['https://example.test/post', 'https://example.test/post'],
+        ['urn:example:post', 'https://example.test/objects/1'],
+    ])(
+        'applies the post URL policy to %s on creation and update',
+        async (input, expected) => {
+            const author = await externalAccount();
+            const post = Post.createFromData(author, {
+                type: PostType.Note,
+                apId: new URL('https://example.test/objects/1'),
+                url: new URL(input),
+            });
+            const createdUrl = post.url.href;
+
+            post.update(author, {
+                title: null,
+                content: null,
+                excerpt: null,
+                summary: null,
+                imageUrl: null,
+                url: new URL(input),
+                metadata: null,
+            });
+
+            expect([createdUrl, post.url.href]).toEqual([expected, expected]);
+        },
+    );
+
     describe('delete', () => {
         it('Should be possible to delete posts authored by the account', async () => {
             const author = await internalAccount();

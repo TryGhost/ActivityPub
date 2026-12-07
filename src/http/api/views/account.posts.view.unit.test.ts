@@ -73,6 +73,21 @@ describe('Account Posts View', () => {
     });
 
     describe('mapActivityToPostDTO', () => {
+        it('omits a non-HTTP post URL from the API result', () => {
+            const result = view.mapActivityToPostDTO({
+                object: {
+                    id: 'https://example.test/objects/1',
+                    url: 'urn:example:post',
+                    attributedTo: {
+                        id: 'https://example.test/users/alice',
+                        preferredUsername: 'alice',
+                    },
+                },
+            });
+
+            expect(result.url).toBe('');
+        });
+
         it('should map a regular post activity to PostDTO', () => {
             const activity = {
                 type: 'Create',

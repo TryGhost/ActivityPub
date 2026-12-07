@@ -4,6 +4,7 @@ import z from 'zod';
 import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import { error, ok, type Result } from '@/core/result';
 import { normalizePlainText, sanitizeHtmlForInline } from '@/helpers/html';
+import { webUrl } from '@/http/api/helpers/web-url';
 import type { PostDTO } from '@/http/api/types';
 import { PostType } from '@/post/post.entity';
 
@@ -90,7 +91,7 @@ export class ReplyChainView {
                 sensitive: false,
                 contentWarning: null,
                 content: '',
-                url: result.post_url,
+                url: webUrl(result.post_url) ?? '',
                 featureImageUrl: null,
                 publishedAt: result.post_published_at,
                 likeCount: result.post_like_count,
@@ -109,7 +110,7 @@ export class ReplyChainView {
                         result.author_username,
                     ),
                     name: result.author_name ?? '',
-                    url: result.author_url ?? '',
+                    url: webUrl(result.author_url) ?? '',
                     avatarUrl: result.author_avatar_url ?? '',
                     followedByMe: false,
                 },
@@ -130,7 +131,7 @@ export class ReplyChainView {
             sensitive: Boolean(result.post_sensitive),
             contentWarning: result.post_content_warning ?? null,
             content: sanitize(result.post_content ?? ''),
-            url: result.post_url,
+            url: webUrl(result.post_url) ?? '',
             featureImageUrl: result.post_image_url ?? null,
             publishedAt: result.post_published_at,
             likeCount: result.post_like_count,
@@ -156,7 +157,7 @@ export class ReplyChainView {
                     result.author_username,
                 ),
                 name: result.author_name ?? '',
-                url: result.author_url ?? '',
+                url: webUrl(result.author_url) ?? '',
                 avatarUrl: result.author_avatar_url ?? '',
                 followedByMe: result.author_followed_by_user === 1,
             },
