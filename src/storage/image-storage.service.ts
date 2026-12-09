@@ -26,7 +26,12 @@ export class ImageStorageService {
             return validationResult;
         }
 
-        const processed = await this.imageProcessor.process(file);
+        const processingResult = await this.imageProcessor.process(file);
+        if (isError(processingResult)) {
+            return processingResult;
+        }
+
+        const processed = getValue(processingResult);
         const uniqueFileName = `${uuidv4()}.${processed.type.split('/')[1]}`;
 
         const path = pathPrefix

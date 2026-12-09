@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { crc32 } from 'node:zlib';
+
 import type { Logger } from '@logtape/logtape';
 import sharp from 'sharp';
 
-import { getError, isError } from '@/core/result';
+import { error, getError, isError, unsafeUnwrap } from '@/core/result';
 import { ImageProcessor } from '@/storage/image-processor';
 
 const mockLogger = {
@@ -48,6 +50,45 @@ async function createMockFile(
         .toBuffer();
 
     return new File([new Uint8Array(buffer)], fileName, { type });
+}
+
+const red = {
+    create: {
+        width: 10,
+        height: 10,
+        channels: 3 as const,
+        background: { r: 255, g: 0, b: 0 },
+    },
+};
+
+function pngChunk(type: string, data: Buffer): Buffer {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+}
+
+// Rewrites the dimensions in a PNG or HEIF header without changing the pixel data
+function withDimensions(image: Buffer, width: number, height: number) {
+    const size = Buffer.alloc(8);
+    size.writeUInt32BE(width);
+    size.writeUInt32BE(height, 4);
+
+    if (image.toString('latin1', 12, 16) === 'IHDR') {
+        const ihdr = Buffer.concat([size, image.subarray(24, 29)]);
+        return Buffer.concat([
+            image.subarray(0, 8),
+            pngChunk('IHDR', ihdr),
+            image.subarray(33),
+        ]);
+    }
+
+    const ispe = image.indexOf('ispe');
+    const patched = Buffer.from(image);
+    size.copy(patched, ispe + 8);
+    return patched;
 }
 
 describe('ImageProcessor', () => {
@@ -139,7 +180,7 @@ describe('ImageProcessor', () => {
             const originalSize = file.size;
 
             const processor = new ImageProcessor(mockLogger);
-            const processedFile = await processor.process(file);
+            const processedFile = unsafeUnwrap(await processor.process(file));
 
             expect(processedFile.size).toBeLessThan(originalSize);
             expect(processedFile.name).toBe('image.jpg');
@@ -162,7 +203,7 @@ describe('ImageProcessor', () => {
             const originalSize = file.size;
 
             const processor = new ImageProcessor(mockLogger);
-            const processedFile = await processor.process(file);
+            const processedFile = unsafeUnwrap(await processor.process(file));
 
             expect(processedFile.size).toBeLessThan(originalSize);
             expect(processedFile.name).toBe('image.png');
@@ -185,7 +226,7 @@ describe('ImageProcessor', () => {
             const originalSize = file.size;
 
             const processor = new ImageProcessor(mockLogger);
-            const processedFile = await processor.process(file);
+            const processedFile = unsafeUnwrap(await processor.process(file));
 
             expect(processedFile.size).toBeLessThan(originalSize);
             expect(processedFile.name).toBe('image.webp');
@@ -210,7 +251,7 @@ describe('ImageProcessor', () => {
             const originalSize = file.size;
 
             const processor = new ImageProcessor(mockLogger);
-            const processedFile = await processor.process(file);
+            const processedFile = unsafeUnwrap(await processor.process(file));
 
             expect(processedFile.size).toBeLessThan(originalSize);
 
@@ -233,7 +274,7 @@ describe('ImageProcessor', () => {
             const originalSize = file.size;
 
             const processor = new ImageProcessor(mockLogger);
-            const processedFile = await processor.process(file);
+            const processedFile = unsafeUnwrap(await processor.process(file));
 
             expect(processedFile.size).toBeLessThan(originalSize);
 
@@ -253,7 +294,7 @@ describe('ImageProcessor', () => {
             );
 
             const processor = new ImageProcessor(mockLogger);
-            const processedFile = await processor.process(file);
+            const processedFile = unsafeUnwrap(await processor.process(file));
 
             const buffer = Buffer.from(await processedFile.arrayBuffer());
             const metadata = await sharp(buffer).metadata();
@@ -267,7 +308,9 @@ describe('ImageProcessor', () => {
             const heicFile = await createMockFile('image/heic', 'photo.heic');
 
             const processor = new ImageProcessor(mockLogger);
-            const processedFile = await processor.process(heicFile);
+            const processedFile = unsafeUnwrap(
+                await processor.process(heicFile),
+            );
 
             expect(processedFile.name).toBe('photo.jpg');
             expect(processedFile.type).toBe('image/jpeg');
@@ -282,7 +325,9 @@ describe('ImageProcessor', () => {
             const heifFile = await createMockFile('image/heif', 'photo.heif');
 
             const processor = new ImageProcessor(mockLogger);
-            const processedFile = await processor.process(heifFile);
+            const processedFile = unsafeUnwrap(
+                await processor.process(heifFile),
+            );
 
             expect(processedFile.name).toBe('photo.jpg');
             expect(processedFile.type).toBe('image/jpeg');
@@ -302,7 +347,9 @@ describe('ImageProcessor', () => {
             );
 
             const processor = new ImageProcessor(mockLogger);
-            const processedFile = await processor.process(gifFile);
+            const processedFile = unsafeUnwrap(
+                await processor.process(gifFile),
+            );
 
             expect(processedFile).toBe(gifFile);
             expect(processedFile.name).toBe('photo.gif');
@@ -317,7 +364,9 @@ describe('ImageProcessor', () => {
             const originalSize = unsupportedFile.size;
 
             const processor = new ImageProcessor(mockLogger);
-            const processedFile = await processor.process(unsupportedFile);
+            const processedFile = unsafeUnwrap(
+                await processor.process(unsupportedFile),
+            );
 
             expect(processedFile.size).toEqual(originalSize);
             expect(processedFile.name).toBe('test.txt');
@@ -327,7 +376,7 @@ describe('ImageProcessor', () => {
             expect(text).toBe(textContent);
         });
 
-        it('returns original file if compression fails', async () => {
+        it('returns an error if processing fails', async () => {
             const file = await createMockFile(
                 'image/jpeg',
                 'my-img.jpg',
@@ -342,14 +391,66 @@ describe('ImageProcessor', () => {
                 });
 
             const processor = new ImageProcessor(mockLogger);
-            const processedFile = await processor.process(file);
+            const result = await processor.process(file);
 
             sharpSpy.mockRestore();
 
-            expect(processedFile).toBeInstanceOf(File);
-            expect(processedFile).toBe(file);
-            expect(processedFile.name).toBe('my-img.jpg');
-            expect(processedFile.type).toBe('image/jpeg');
+            expect(result).toEqual(error('file-type-not-supported'));
+        });
+
+        it('processes one image at a time', async () => {
+            const files = await Promise.all([
+                createMockFile('image/jpeg', 'a.jpg'),
+                createMockFile('image/png', 'b.png'),
+                createMockFile('image/webp', 'c.webp'),
+            ]);
+            let active = 0;
+            let maxActive = 0;
+            const sharpSpy = vi
+                .spyOn(sharp.prototype, 'toBuffer')
+                .mockImplementation(async () => {
+                    active++;
+                    maxActive = Math.max(maxActive, active);
+                    await new Promise((resolve) => setTimeout(resolve, 10));
+                    active--;
+                    return Buffer.from([]);
+                });
+
+            const processor = new ImageProcessor(mockLogger);
+            const results = await Promise.all(
+                files.map((file) => processor.process(file)),
+            );
+
+            sharpSpy.mockRestore();
+
+            expect(results.map(isError)).toEqual([false, false, false]);
+            expect(maxActive).toBe(1);
+        });
+
+        it('returns an error if the image has more than 50 megapixels', async () => {
+            const png = await sharp(red).png().toBuffer();
+            const file = new File([withDimensions(png, 8000, 7000)], 'a.png', {
+                type: 'image/png',
+            });
+
+            const result = await new ImageProcessor(mockLogger).process(file);
+
+            expect(result).toEqual(error('file-too-large'));
+        });
+
+        it('returns an error if a HEIF image has more than 20 megapixels', async () => {
+            const avif = await sharp(red).avif().toBuffer();
+            const file = new File(
+                [withDimensions(avif, 5000, 5000)],
+                'a.heic',
+                {
+                    type: 'image/heic',
+                },
+            );
+
+            const result = await new ImageProcessor(mockLogger).process(file);
+
+            expect(result).toEqual(error('file-too-large'));
         });
     });
 });
