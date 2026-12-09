@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { type Actor, PropertyValue } from '@fedify/vocab';
+import { type Actor, Person, PropertyValue } from '@fedify/vocab';
 
 import {
     getAccountHandle,
@@ -72,6 +72,40 @@ describe('mapActorToExternalAccountData', () => {
                 publicKeyPem: 'publicKeyPem',
             }),
         });
+    });
+
+    it('does not fetch attachments that are not embedded in the actor', async () => {
+        const documentLoader = vi.fn();
+        const actor = await Person.fromJsonLd(
+            {
+                '@context': [
+                    'https://www.w3.org/ns/activitystreams',
+                    {
+                        schema: 'http://schema.org#',
+                        PropertyValue: 'schema:PropertyValue',
+                        value: 'schema:value',
+                    },
+                ],
+                id: 'https://actors.example.invalid/users/1',
+                type: 'Person',
+                attachment: [
+                    'https://attachments.example.invalid/1',
+                    {
+                        type: 'PropertyValue',
+                        id: 'https://attachments.example.invalid/2',
+                        name: 'remote',
+                        value: 'remote',
+                    },
+                    { type: 'PropertyValue', name: 'foo', value: 'bar' },
+                ],
+            },
+            { documentLoader },
+        );
+
+        const result = await mapActorToExternalAccountData(actor);
+
+        expect(documentLoader).not.toHaveBeenCalled();
+        expect(result.custom_fields).toEqual({ foo: 'bar' });
     });
 });
 

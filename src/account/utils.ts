@@ -5,6 +5,7 @@ import { type Actor, PropertyValue } from '@fedify/vocab';
 import type { Account } from '@/account/account.entity';
 import type { ExternalAccountData } from '@/account/types';
 import { parseHttpURL, parseURL } from '@/core/url';
+import { embeddedOnlyGetterOptions } from '@/helpers/fedify';
 import { sanitizeProfileHtml } from '@/helpers/html';
 
 interface PublicKey {
@@ -63,7 +64,9 @@ export async function mapActorToExternalAccountData(
 ): Promise<ExternalAccountData> {
     const receivedCustomFields: Record<string, string> = {};
 
-    for await (const attachment of actor.getAttachments()) {
+    for await (const attachment of actor.getAttachments(
+        embeddedOnlyGetterOptions,
+    )) {
         if (!(attachment instanceof PropertyValue)) {
             continue;
         }

@@ -185,6 +185,52 @@ describe('PostService', () => {
             expect(documentLoader).not.toHaveBeenCalled();
             expect(accounts.ensureByApId).not.toHaveBeenCalled();
         });
+
+        it('does not fetch attachments that are not embedded in the post', async () => {
+            const documentLoader = vi.fn();
+            const { service } = setup(
+                authorId,
+                false,
+                objectId,
+                await Note.fromJsonLd(
+                    {
+                        '@context': 'https://www.w3.org/ns/activitystreams',
+                        id: objectId.href,
+                        type: 'Note',
+                        attributedTo: authorId.href,
+                        attachment: [
+                            'https://attachments.example.invalid/1',
+                            {
+                                type: 'Image',
+                                id: 'https://attachments.example.invalid/2',
+                                url: 'https://attachments.example.invalid/2.png',
+                            },
+                            {
+                                type: 'Image',
+                                mediaType: 'image/png',
+                                url: 'https://posts.example.invalid/1.png',
+                            },
+                        ],
+                    },
+                    { documentLoader },
+                ),
+            );
+
+            const result = await service.getByApId(objectId);
+            if (isError(result)) {
+                throw new Error('Expected the external post to be imported');
+            }
+
+            expect(documentLoader).not.toHaveBeenCalled();
+            expect(getValue(result).attachments).toEqual([
+                {
+                    type: 'Image',
+                    mediaType: 'image/png',
+                    name: undefined,
+                    url: new URL('https://posts.example.invalid/1.png'),
+                },
+            ]);
+        });
     });
 
     it('should not save a note when any of its images fails verification', async () => {
