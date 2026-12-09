@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { lookupObject, Note } from '@fedify/vocab';
+import { lookupObject, Mention, Note } from '@fedify/vocab';
 import type { Logger } from '@logtape/logtape';
 
 import type { Account } from '@/account/account.entity';
@@ -9,7 +9,7 @@ import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory'
 import { error, getValue, isError, ok } from '@/core/result';
 import type { ModerationService } from '@/moderation/moderation.service';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
-import { PostService } from '@/post/post.service';
+import { MAX_TAGS_PER_POST, PostService } from '@/post/post.service';
 import type { ImageStorageService } from '@/storage/image-storage.service';
 
 vi.mock('@fedify/vocab', async (importOriginal) => ({
@@ -22,7 +22,12 @@ describe('PostService', () => {
         const objectId = new URL('https://posts.example.invalid/notes/1');
         const authorId = new URL('/users/author', objectId);
 
-        function setup(apId: URL, isInternal: boolean, noteId?: URL) {
+        function setup(
+            apId: URL,
+            isInternal: boolean,
+            noteId?: URL,
+            note = new Note({ id: noteId, attribution: apId }),
+        ) {
             const repository = {
                 getByApId: vi.fn().mockResolvedValue(null),
                 save: vi.fn(),
@@ -30,20 +35,19 @@ describe('PostService', () => {
             const author = { apId, isInternal };
             const accounts = {
                 getByApId: vi.fn().mockResolvedValue(author),
+                ensureByApId: vi.fn().mockResolvedValue(error('not-found')),
             };
             const contextFactory = {
                 getFedifyContext: () => ({ getDocumentLoader: vi.fn() }),
             };
-            vi.mocked(lookupObject).mockResolvedValueOnce(
-                new Note({ id: noteId, attribution: apId }),
-            );
+            vi.mocked(lookupObject).mockResolvedValueOnce(note);
             const service = new PostService(
                 repository as unknown as KnexPostRepository,
                 accounts as unknown as AccountService,
                 contextFactory as unknown as FedifyContextFactory,
                 {} as ImageStorageService,
                 {} as ModerationService,
-                {} as Logger,
+                { debug: vi.fn() } as unknown as Logger,
             );
 
             return { service, repository, accounts, author };
@@ -99,6 +103,87 @@ describe('PostService', () => {
             expect(post.apId).toEqual(objectId);
             expect(post.author).toBe(author);
             expect(repository.save).toHaveBeenCalledExactlyOnceWith(post);
+        });
+
+        it('looks up a repeated mention once', async () => {
+            const href = new URL('https://accounts.example.invalid/users/1');
+            const { service, accounts } = setup(
+                authorId,
+                false,
+                objectId,
+                new Note({
+                    id: objectId,
+                    attribution: authorId,
+                    tags: Array.from(
+                        { length: 3 },
+                        () => new Mention({ href, name: '@1' }),
+                    ),
+                }),
+            );
+
+            await service.getByApId(objectId);
+
+            expect(accounts.ensureByApId).toHaveBeenCalledExactlyOnceWith(href);
+        });
+
+        it('looks up a limited number of mentions', async () => {
+            const { service, accounts } = setup(
+                authorId,
+                false,
+                objectId,
+                new Note({
+                    id: objectId,
+                    attribution: authorId,
+                    tags: Array.from(
+                        { length: MAX_TAGS_PER_POST + 10 },
+                        (_, i) =>
+                            new Mention({
+                                href: new URL(
+                                    `https://accounts.example.invalid/users/${i}`,
+                                ),
+                                name: `@${i}`,
+                            }),
+                    ),
+                }),
+            );
+
+            await service.getByApId(objectId);
+
+            expect(accounts.ensureByApId).toHaveBeenCalledTimes(
+                MAX_TAGS_PER_POST,
+            );
+        });
+
+        it('does not fetch tags that are not embedded in the post', async () => {
+            const documentLoader = vi.fn();
+            const { service, accounts } = setup(
+                authorId,
+                false,
+                objectId,
+                await Note.fromJsonLd(
+                    {
+                        '@context': 'https://www.w3.org/ns/activitystreams',
+                        id: objectId.href,
+                        type: 'Note',
+                        attributedTo: authorId.href,
+                        tag: [
+                            'https://tags.example.invalid/1',
+                            {
+                                type: 'Mention',
+                                id: 'https://tags.example.invalid/2',
+                                href: 'https://accounts.example.invalid/users/2',
+                                name: '@2',
+                            },
+                        ],
+                    },
+                    { documentLoader },
+                ),
+            );
+
+            await service.getByApId(objectId);
+
+            expect(documentLoader).not.toHaveBeenCalled();
+            expect(accounts.ensureByApId).not.toHaveBeenCalled();
         });
     });
 

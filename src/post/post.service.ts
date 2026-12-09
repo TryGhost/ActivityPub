@@ -125,7 +125,13 @@ export class PostService {
     ): Promise<Mention[]> {
         const mentionTags: { href: URL; name: string }[] = [];
         let tagCount = 0;
-        for await (const tag of object.getTags()) {
+        // Only read tags embedded in the post, never fetch them
+        for await (const tag of object.getTags({
+            documentLoader: async (url) => {
+                throw new Error(`Not fetching tag ${url}`);
+            },
+            suppressError: true,
+        })) {
             if (tag instanceof FedifyMention && tag.href && tag.name) {
                 mentionTags.push({ href: tag.href, name: tag.name.toString() });
             }

@@ -36,7 +36,7 @@ import {
     PostType,
 } from '@/post/post.entity';
 import { KnexPostRepository } from '@/post/post.repository.knex';
-import { MAX_TAGS_PER_POST, PostService } from '@/post/post.service';
+import { PostService } from '@/post/post.service';
 import type { ImageStorageService } from '@/storage/image-storage.service';
 import { createTestDb } from '@/test/db';
 import { createFixtureManager, type FixtureManager } from '@/test/fixtures';
@@ -1032,82 +1032,6 @@ describe('PostService', () => {
             expect(post.mentions).toHaveLength(1);
             expect(post.mentions[0].username).toBe(mentionedAccount.username);
             expect(post.mentions[0].apId).toEqual(mentionedAccount.apId);
-        });
-
-        it('should look up a repeated mention once', async () => {
-            const authorAccount = await fixtureManager.createExternalAccount();
-            const apId = new URL('/post/3', authorAccount.apId);
-            const unknownAccountUrl = new URL(
-                'https://unknown.example.com/users/ghost',
-            );
-
-            vi.mocked(lookupObject).mockResolvedValue(
-                new Note({
-                    id: apId,
-                    content: 'Hello mentions',
-                    published: Temporal.Now.instant(),
-                    attribution: authorAccount.apId,
-                    tags: Array.from(
-                        { length: 3 },
-                        () =>
-                            new Mention({
-                                href: unknownAccountUrl,
-                                name: '@ghost@unknown.example.com',
-                            }),
-                    ),
-                }),
-            );
-            const ensureByApId = vi.spyOn(accountService, 'ensureByApId');
-
-            const result = await postService.getByApId(apId);
-
-            expect(isError(result)).toBe(false);
-            expect(ensureByApId).toHaveBeenCalledTimes(1);
-            expect(ensureByApId).toHaveBeenCalledWith(unknownAccountUrl);
-        });
-
-        it('should read a limited number of tags', async () => {
-            const authorAccount = await fixtureManager.createExternalAccount();
-            const apId = new URL('/post/4', authorAccount.apId);
-
-            // Tags given only as a URL are fetched when they are read
-            const documentLoader = vi.fn(async (url: string) => ({
-                contextUrl: null,
-                documentUrl: url,
-                document: {
-                    '@context': 'https://www.w3.org/ns/activitystreams',
-                    id: url,
-                    type: 'Mention',
-                    name: '@ghost@unknown.example.com',
-                    href: url,
-                },
-            }));
-
-            vi.mocked(lookupObject).mockResolvedValue(
-                new Note(
-                    {
-                        id: apId,
-                        content: 'Hello mentions',
-                        published: Temporal.Now.instant(),
-                        attribution: authorAccount.apId,
-                        tags: Array.from(
-                            { length: MAX_TAGS_PER_POST + 10 },
-                            (_, i) =>
-                                new URL(
-                                    `https://unknown.example.com/users/${i}`,
-                                ),
-                        ),
-                    },
-                    { documentLoader },
-                ),
-            );
-            const ensureByApId = vi.spyOn(accountService, 'ensureByApId');
-
-            const result = await postService.getByApId(apId);
-
-            expect(isError(result)).toBe(false);
-            expect(documentLoader).toHaveBeenCalledTimes(MAX_TAGS_PER_POST);
-            expect(ensureByApId).toHaveBeenCalledTimes(MAX_TAGS_PER_POST);
         });
     });
 
