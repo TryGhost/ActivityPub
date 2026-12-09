@@ -55,6 +55,10 @@ export function setupInstrumentation(logger: Logger) {
             integrations: [
                 // Customize HTTP integration to use better span names
                 Sentry.httpIntegration({
+                    ignoreRequestBody: (_url, request) =>
+                        request.url?.startsWith(
+                            '/.ghost/activitypub/pubsub/',
+                        ) ?? false,
                     onSpanCreated: (span, req) => {
                         if (req.url && req.method) {
                             try {

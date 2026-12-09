@@ -49,6 +49,62 @@ describe('sentry', () => {
             });
         });
 
+        it('should include knex query info for a query without bindings', () => {
+            const error = new Error('Knex query error') as KnexQueryError;
+            error.__knexQueryInfo = {
+                method: 'raw',
+                sql: 'BEGIN;',
+            };
+
+            const event = {} as ErrorEvent;
+            const hint = {
+                originalException: error,
+            } as EventHint;
+
+            expect(beforeSend(event, hint)).toMatchObject({
+                contexts: {
+                    sql: {
+                        operation: 'raw',
+                        query: 'BEGIN;',
+                        bindings: undefined,
+                    },
+                },
+            });
+        });
+
+        it('should filter sensitive query bindings', () => {
+            const privateKey = JSON.stringify({
+                kty: 'RSA',
+                n: 'abc',
+                e: 'AQAB',
+                d: 'secret',
+            });
+            const publicKey = JSON.stringify({
+                kty: 'RSA',
+                n: 'abc',
+                e: 'AQAB',
+            });
+            const error = new Error('Knex query error') as KnexQueryError;
+            error.__knexQueryInfo = {
+                method: 'insert',
+                sql: 'insert into `accounts` (`ap_public_key`, `ap_private_key`, `bio`) values (?, ?, ?)',
+                bindings: [publicKey, privateKey, '{not json'],
+            };
+
+            const event = beforeSend(
+                {} as ErrorEvent,
+                {
+                    originalException: error,
+                } as EventHint,
+            );
+
+            expect(event.contexts?.sql?.bindings).toEqual([
+                publicKey,
+                '[Filtered]',
+                '{not json',
+            ]);
+        });
+
         it('should include mysql query info in the event', () => {
             const error = new Error('Knex query error') as KnexQueryError;
             error.code = 'ER_LOCK_DEADLOCK';

@@ -36,7 +36,8 @@ interface ConnectionWithInternals extends Connection {
 interface KnexQueryInfo {
     sql: string;
     method: string;
-    bindings: unknown[];
+    /** Not set for transaction statements such as `BEGIN;` */
+    bindings?: unknown[];
 }
 
 export interface KnexQueryError extends Error {
@@ -110,6 +111,7 @@ export const knex = Knex({
               timezone: '+00:00',
           },
     pool: poolConfig,
+    compileSqlOnError: false,
 });
 
 const pool = knex.client.pool;
@@ -187,7 +189,7 @@ knex.on(
     'query-error',
     (
         error: Error,
-        obj: { sql: string; method: string; bindings: unknown[] },
+        obj: { sql: string; method: string; bindings?: unknown[] },
     ) => {
         if (error && obj) {
             // Add query information as a non-enumerable property
