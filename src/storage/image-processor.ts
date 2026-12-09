@@ -45,15 +45,20 @@ export function withoutPngText(input: Buffer): Buffer {
     }
 
     const kept = [input.subarray(0, 8)];
+
     let offset = 8;
+
     while (offset + 12 <= input.length) {
         const end = offset + 12 + input.readUInt32BE(offset);
         const type = input.toString('latin1', offset + 4, offset + 8);
+
         if (type !== 'zTXt' && type !== 'iTXt') {
             kept.push(input.subarray(offset, end));
         }
+
         offset = end;
     }
+
     kept.push(input.subarray(offset));
 
     return Buffer.concat(kept);
@@ -79,7 +84,9 @@ export class ImageProcessor {
 
     process(file: File): Promise<Result<File, ValidationError>> {
         const result = this.queue.then(() => this.decode(file));
+
         this.queue = result.catch(() => {});
+
         return result;
     }
 
@@ -131,6 +138,7 @@ export class ImageProcessor {
             // With animated: true the height covers every frame
             const { format, width = 0, height = 0 } = await pipeline.metadata();
             const maxPixels = format === 'heif' ? MAX_HEIF_PIXELS : MAX_PIXELS;
+
             if (width * height > maxPixels) {
                 return error('file-too-large');
             }
@@ -148,6 +156,7 @@ export class ImageProcessor {
                 fileName: file.name,
                 fileType: file.type,
             });
+
             return error('file-type-not-supported');
         }
     }

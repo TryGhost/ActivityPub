@@ -39,6 +39,7 @@ export class ImageStorageService {
             : uniqueFileName;
 
         const savingResult = await this.storageAdapter.save(processed, path);
+
         if (isError(savingResult)) {
             return savingResult;
         }

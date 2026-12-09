@@ -64,20 +64,26 @@ const red = {
 function pngChunk(type: string, data: Buffer): Buffer {
     const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
     const length = Buffer.alloc(4);
+
     length.writeUInt32BE(data.length);
+
     const crc = Buffer.alloc(4);
+
     crc.writeUInt32BE(crc32(body));
+
     return Buffer.concat([length, body, crc]);
 }
 
 // Rewrites the dimensions in a PNG or HEIF header without changing the pixel data
 function withDimensions(image: Buffer, width: number, height: number) {
     const size = Buffer.alloc(8);
+
     size.writeUInt32BE(width);
     size.writeUInt32BE(height, 4);
 
     if (image.toString('latin1', 12, 16) === 'IHDR') {
         const ihdr = Buffer.concat([size, image.subarray(24, 29)]);
+
         return Buffer.concat([
             image.subarray(0, 8),
             pngChunk('IHDR', ihdr),
@@ -87,7 +93,9 @@ function withDimensions(image: Buffer, width: number, height: number) {
 
     const ispe = image.indexOf('ispe');
     const patched = Buffer.from(image);
+
     size.copy(patched, ispe + 8);
+
     return patched;
 }
 
@@ -188,6 +196,7 @@ describe('ImageProcessor', () => {
 
             const buffer = Buffer.from(await processedFile.arrayBuffer());
             const metadata = await sharp(buffer).metadata();
+
             expect(metadata.format).toBe('jpeg');
             expect(metadata.width).toBeLessThanOrEqual(2000);
             expect(metadata.height).toBeLessThanOrEqual(2000);
@@ -211,6 +220,7 @@ describe('ImageProcessor', () => {
 
             const buffer = Buffer.from(await processedFile.arrayBuffer());
             const metadata = await sharp(buffer).metadata();
+
             expect(metadata.format).toBe('png');
             expect(metadata.width).toBeLessThanOrEqual(2000);
             expect(metadata.height).toBeLessThanOrEqual(2000);
@@ -234,6 +244,7 @@ describe('ImageProcessor', () => {
 
             const buffer = Buffer.from(await processedFile.arrayBuffer());
             const metadata = await sharp(buffer).metadata();
+
             expect(metadata.format).toBe('webp');
             expect(metadata.width).toBeLessThanOrEqual(2000);
             expect(metadata.height).toBeLessThanOrEqual(2000);
@@ -257,6 +268,7 @@ describe('ImageProcessor', () => {
 
             const buffer = Buffer.from(await processedFile.arrayBuffer());
             const metadata = await sharp(buffer).metadata();
+
             expect(metadata.format).toBe('webp');
             expect(metadata.width).toBeLessThanOrEqual(2000);
             expect(metadata.height).toBeLessThanOrEqual(2000);
@@ -280,6 +292,7 @@ describe('ImageProcessor', () => {
 
             const buffer = Buffer.from(await processedFile.arrayBuffer());
             const metadata = await sharp(buffer).metadata();
+
             expect(metadata.format).toBe('webp');
             expect(metadata.width).toBeLessThanOrEqual(2000);
             expect(metadata.height).toBeLessThanOrEqual(2000);
@@ -404,15 +417,21 @@ describe('ImageProcessor', () => {
                 createMockFile('image/png', 'b.png'),
                 createMockFile('image/webp', 'c.webp'),
             ]);
+
             let active = 0;
             let maxActive = 0;
+
             const sharpSpy = vi
                 .spyOn(sharp.prototype, 'toBuffer')
                 .mockImplementation(async () => {
                     active++;
+
                     maxActive = Math.max(maxActive, active);
+
                     await new Promise((resolve) => setTimeout(resolve, 10));
+
                     active--;
+
                     return Buffer.from([]);
                 });
 
