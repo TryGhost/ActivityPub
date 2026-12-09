@@ -54,7 +54,7 @@ export async function fetchPublic(
     ]);
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-        url = await prepareHop(url, options);
+        url = await prepareHop(url, signal, options);
 
         const response = await fetch(url, {
             headers: request.headers,
@@ -104,8 +104,34 @@ function limitBodySize(response: Response, url: URL): Response {
     });
 }
 
+/**
+ * The DNS lookup behind `validatePublicUrl` can't be cancelled, so this stops
+ * waiting for it instead
+ */
+async function validatePublicUrlUntilAborted(url: URL, signal: AbortSignal) {
+    signal.throwIfAborted();
+
+    const validation = validatePublicUrl(url.href);
+    validation.catch(() => {});
+
+    let onAbort = () => {};
+
+    const aborted = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(signal.reason);
+    });
+
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    try {
+        await Promise.race([validation, aborted]);
+    } finally {
+        signal.removeEventListener('abort', onAbort);
+    }
+}
+
 async function prepareHop(
     url: URL,
+    signal: AbortSignal,
     { httpsOnly = false, searchParams = {} }: PublicFetchOptions,
 ): Promise<URL> {
     if (httpsOnly && url.protocol !== 'https:') {
@@ -113,7 +139,7 @@ async function prepareHop(
     }
 
     if (!allowPrivateAddress()) {
-        await validatePublicUrl(url.href);
+        await validatePublicUrlUntilAborted(url, signal);
     }
 
     const prepared = new URL(url);

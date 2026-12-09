@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import dns from 'node:dns/promises';
+
 import { UrlError } from '@fedify/vocab-runtime';
 
 import {
@@ -29,6 +31,7 @@ describe('fetchPublic', () => {
     afterEach(() => {
         vi.unstubAllEnvs();
         vi.unstubAllGlobals();
+        vi.restoreAllMocks();
     });
 
     function fetchedUrls() {
@@ -222,6 +225,18 @@ describe('fetchPublic', () => {
         timeout.abort();
 
         expect(signal?.aborted).toBe(true);
+    });
+
+    it('stops waiting for the address check once the time limit is reached', async () => {
+        const timeout = new AbortController();
+        vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+        vi.spyOn(dns, 'lookup').mockReturnValue(new Promise(() => {}));
+
+        const result = fetchPublic('https://site.example/');
+        timeout.abort(new DOMException('Timed out', 'TimeoutError'));
+
+        await expect(result).rejects.toThrow('Timed out');
+        expect(fetch).not.toHaveBeenCalled();
     });
 
     it('refuses methods other than GET', async () => {
