@@ -452,6 +452,16 @@ describe('ImageProcessor', () => {
 
             expect(result).toEqual(error('file-too-large'));
         });
+
+        it('returns an error if the content is not an accepted image format', async () => {
+            const svg =
+                '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>';
+            const file = new File([svg], 'a.png', { type: 'image/png' });
+
+            const result = await new ImageProcessor(mockLogger).process(file);
+
+            expect(result).toEqual(error('file-type-not-supported'));
+        });
     });
 
     describe('withoutPngText()', () => {

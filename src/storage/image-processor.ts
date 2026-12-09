@@ -15,6 +15,17 @@ const ALLOWED_IMAGE_TYPES = [
     'image/gif',
 ];
 
+// sharp picks the decoder from the content, so only allow the formats we accept
+sharp.block({ operation: ['VipsForeignLoad'] });
+sharp.unblock({
+    operation: [
+        'VipsForeignLoadJpegBuffer',
+        'VipsForeignLoadPngBuffer',
+        'VipsForeignLoadWebpBuffer',
+        'VipsForeignLoadHeifBuffer',
+    ],
+});
+
 // Each upload is processed once, so caching only holds on to decoded memory
 sharp.cache(false);
 
