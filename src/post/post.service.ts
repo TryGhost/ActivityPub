@@ -5,7 +5,7 @@ import {
     Note,
 } from '@fedify/vocab';
 import type { Logger } from '@logtape/logtape';
-import { mapAsync } from 'es-toolkit/array';
+import { mapAsync, uniqBy } from 'es-toolkit/array';
 
 import type { Account } from '@/account/account.entity';
 import type { AccountService } from '@/account/account.service';
@@ -57,6 +57,8 @@ type UpdateInteractionCountsError =
     | 'upstream-error'
     | 'not-a-post'
     | typeof INTERACTION_COUNTS_NOT_FOUND;
+
+export const MAX_TAGS_PER_POST = 50;
 
 export class PostService {
     constructor(
@@ -122,14 +124,24 @@ export class PostService {
         object: Note | Article,
     ): Promise<Mention[]> {
         const mentionTags: { href: URL; name: string }[] = [];
-        for await (const tag of object.getTags()) {
+        let tagCount = 0;
+        // Only read tags embedded in the post, never fetch them
+        for await (const tag of object.getTags({
+            documentLoader: async (url) => {
+                throw new Error(`Not fetching tag ${url}`);
+            },
+            suppressError: true,
+        })) {
             if (tag instanceof FedifyMention && tag.href && tag.name) {
                 mentionTags.push({ href: tag.href, name: tag.name.toString() });
+            }
+            if (++tagCount >= MAX_TAGS_PER_POST) {
+                break;
             }
         }
 
         const results = await mapAsync(
-            mentionTags,
+            uniqBy(mentionTags, (tag) => tag.href.href),
             async (tag): Promise<Mention | null> => {
                 try {
                     const accountResult =
