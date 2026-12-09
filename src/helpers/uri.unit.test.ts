@@ -56,4 +56,24 @@ describe('isEqual', () => {
             ),
         ).toBe(false);
     });
+
+    it('should ignore any number of trailing slashes', () => {
+        expect(
+            isEqual('https://example.com/path', 'https://example.com/path///'),
+        ).toBe(true);
+        expect(
+            isEqual('https://example.com/path', 'https://example.com///path'),
+        ).toBe(false);
+    });
+
+    it('should handle many slashes followed by other text quickly', () => {
+        const value = `https://example.com/${'/'.repeat(50_000)}x`;
+
+        const start = performance.now();
+        const result = isEqual(value, 'https://example.com/x');
+        const duration = performance.now() - start;
+
+        expect(result).toBe(false);
+        expect(duration).toBeLessThan(100);
+    });
 });

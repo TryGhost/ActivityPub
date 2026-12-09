@@ -1,3 +1,5 @@
+import { trimEnd } from 'es-toolkit';
+
 export function isUri(value: string): boolean {
     try {
         new URL(value);
@@ -15,5 +17,5 @@ export function isEqual(a: URL | string, b: URL | string): boolean {
     if (a instanceof URL) return isEqual(a.href, b);
     if (b instanceof URL) return isEqual(a, b.href);
 
-    return a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
+    return trimEnd(a, '/') === trimEnd(b, '/');
 }

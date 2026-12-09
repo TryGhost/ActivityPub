@@ -7,6 +7,7 @@ import {
     type Note,
 } from '@fedify/vocab';
 import { lookupWebFinger, type ResourceDescriptor } from '@fedify/webfinger';
+import { trimEnd } from 'es-toolkit';
 
 import { normalizeWebfingerHost } from '@/account/utils';
 import type { FedifyContext } from '@/app';
@@ -147,7 +148,7 @@ export async function lookupActorProfile(
 function canonicalActorId(url: URL): string {
     const canonical = new URL(url.href);
 
-    canonical.pathname = canonical.pathname.replace(/\/+$/, '');
+    canonical.pathname = trimEnd(canonical.pathname, '/');
     canonical.hostname = canonical.hostname.toLowerCase();
 
     return canonical.href;
