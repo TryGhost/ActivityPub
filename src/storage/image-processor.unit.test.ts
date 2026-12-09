@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { crc32 } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
 
 import type { Logger } from '@logtape/logtape';
 import sharp from 'sharp';
 
 import { error, getError, isError, unsafeUnwrap } from '@/core/result';
-import { ImageProcessor } from '@/storage/image-processor';
+import { ImageProcessor, withoutPngText } from '@/storage/image-processor';
 
 const mockLogger = {
     info: vi.fn(),
@@ -451,6 +451,46 @@ describe('ImageProcessor', () => {
             const result = await new ImageProcessor(mockLogger).process(file);
 
             expect(result).toEqual(error('file-too-large'));
+        });
+    });
+
+    describe('withoutPngText()', () => {
+        it('removes compressed text chunks and keeps the image', async () => {
+            const png = await sharp(red).png().toBuffer();
+            const text = (keyword: string, compressed: boolean) =>
+                Buffer.concat([
+                    Buffer.from(`${keyword}\0`, 'latin1'),
+                    compressed
+                        ? Buffer.concat([
+                              Buffer.from([0]),
+                              deflateSync('compressed'),
+                          ])
+                        : Buffer.from('plain'),
+                ]);
+            const input = Buffer.concat([
+                png.subarray(0, 33),
+                pngChunk('zTXt', text('z', true)),
+                pngChunk('tEXt', text('t', false)),
+                pngChunk(
+                    'iTXt',
+                    Buffer.concat([
+                        Buffer.from('i\0\x01\0\0\0', 'latin1'),
+                        deflateSync('compressed'),
+                    ]),
+                ),
+                png.subarray(33),
+            ]);
+
+            const before = await sharp(input).metadata();
+            const after = await sharp(withoutPngText(input)).metadata();
+
+            expect(before.comments?.map((c) => c.keyword)).toEqual([
+                'z',
+                't',
+                'i',
+            ]);
+            expect(after.comments?.map((c) => c.keyword)).toEqual(['t']);
+            expect(after.width).toBe(10);
         });
     });
 });

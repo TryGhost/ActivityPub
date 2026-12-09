@@ -22,6 +22,32 @@ sharp.cache(false);
 const MAX_PIXELS = 50_000_000;
 const MAX_HEIF_PIXELS = 20_000_000;
 
+const PNG_SIGNATURE = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
+
+// sharp inflates compressed PNG text while reading the header, and the output
+// drops metadata anyway, so remove those chunks before decoding
+export function withoutPngText(input: Buffer): Buffer {
+    if (!input.subarray(0, 8).equals(PNG_SIGNATURE)) {
+        return input;
+    }
+
+    const kept = [input.subarray(0, 8)];
+    let offset = 8;
+    while (offset + 12 <= input.length) {
+        const end = offset + 12 + input.readUInt32BE(offset);
+        const type = input.toString('latin1', offset + 4, offset + 8);
+        if (type !== 'zTXt' && type !== 'iTXt') {
+            kept.push(input.subarray(offset, end));
+        }
+        offset = end;
+    }
+    kept.push(input.subarray(offset));
+
+    return Buffer.concat(kept);
+}
+
 export class ImageProcessor {
     // Images are decoded one at a time so their memory use doesn't add up
     private queue: Promise<unknown> = Promise.resolve();
@@ -48,7 +74,9 @@ export class ImageProcessor {
 
     private async decode(file: File): Promise<Result<File, ValidationError>> {
         try {
-            const fileBuffer = Buffer.from(await file.arrayBuffer());
+            const fileBuffer = withoutPngText(
+                Buffer.from(await file.arrayBuffer()),
+            );
 
             const basePipeline = sharp(fileBuffer, { animated: true })
                 .rotate()
