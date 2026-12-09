@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UrlError } from '@fedify/vocab-runtime';
 
-import { fetchPublic, MAX_REDIRECTS } from '@/helpers/public-fetch';
+import {
+    fetchPublic,
+    MAX_REDIRECTS,
+    MAX_RESPONSE_SIZE,
+    ResponseTooLargeError,
+    TIMEOUT_MS,
+} from '@/helpers/public-fetch';
 
 // IP literals so the address check needs no DNS lookup
 const PUBLIC_URL = 'https://1.1.1.1/ghost/.well-known/jwks.json';
@@ -151,6 +157,71 @@ describe('fetchPublic', () => {
             `${PUBLIC_URL}?check=1`,
             `${OTHER_PUBLIC_URL}?check=1`,
         ]);
+    });
+
+    it('reads a body up to the size limit', async () => {
+        vi.mocked(fetch).mockResolvedValue(
+            new Response('x'.repeat(MAX_RESPONSE_SIZE)),
+        );
+
+        const response = await fetchPublic(PUBLIC_URL);
+
+        expect((await response.text()).length).toBe(MAX_RESPONSE_SIZE);
+    });
+
+    it('refuses a body over the size limit', async () => {
+        vi.mocked(fetch).mockResolvedValue(
+            new Response('x'.repeat(MAX_RESPONSE_SIZE + 1)),
+        );
+
+        const response = await fetchPublic(PUBLIC_URL);
+
+        await expect(response.text()).rejects.toThrow(ResponseTooLargeError);
+    });
+
+    it('stops reading a body once it is over the size limit', async () => {
+        const chunk = new Uint8Array(64 * 1024);
+        let chunksRead = 0;
+
+        vi.mocked(fetch).mockResolvedValue(
+            new Response(
+                new ReadableStream({
+                    pull(controller) {
+                        chunksRead++;
+                        if (chunksRead > 64) {
+                            controller.close();
+                        } else {
+                            controller.enqueue(chunk);
+                        }
+                    },
+                }),
+            ),
+        );
+
+        const response = await fetchPublic(PUBLIC_URL);
+
+        await expect(response.arrayBuffer()).rejects.toThrow(
+            ResponseTooLargeError,
+        );
+        expect(chunksRead).toBeLessThan(
+            MAX_RESPONSE_SIZE / chunk.byteLength + 5,
+        );
+    });
+
+    it('aborts the fetch once the time limit is reached', async () => {
+        const timeout = new AbortController();
+        vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+        vi.mocked(fetch).mockResolvedValue(Response.json({}));
+
+        await fetchPublic(PUBLIC_URL);
+
+        const signal = vi.mocked(fetch).mock.calls[0][1]?.signal;
+        expect(AbortSignal.timeout).toHaveBeenCalledWith(TIMEOUT_MS);
+        expect(signal?.aborted).toBe(false);
+
+        timeout.abort();
+
+        expect(signal?.aborted).toBe(true);
     });
 
     it('refuses methods other than GET', async () => {

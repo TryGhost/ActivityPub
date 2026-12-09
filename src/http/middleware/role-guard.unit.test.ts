@@ -22,6 +22,7 @@ import { Hono } from 'hono';
 import jwt from 'jsonwebtoken';
 
 import type { HonoContextVariables } from '@/app';
+import { MAX_RESPONSE_SIZE } from '@/helpers/public-fetch';
 import { createRoleMiddleware, type JWK } from '@/http/middleware/role-guard';
 import { redirectingFetch } from '@/test/redirecting-fetch';
 
@@ -392,6 +393,33 @@ describe('createRoleMiddleware', () => {
             'JWKS_MISSING',
         );
         expect(fetchMock).toHaveBeenCalledTimes(6);
+    });
+
+    it('does not retry fetching a key set that is too large', async () => {
+        fetchMock.mockImplementation(
+            async () =>
+                new Response(
+                    JSON.stringify({ keys: servedKeys }).padEnd(
+                        MAX_RESPONSE_SIZE + 1,
+                    ),
+                ),
+        );
+
+        const res = await request(signToken(oldKey));
+
+        expect(res.status).toBe(401);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not retry fetching a key set that takes too long', async () => {
+        fetchMock.mockRejectedValue(
+            new DOMException('The operation timed out', 'TimeoutError'),
+        );
+
+        const res = await request(signToken(oldKey));
+
+        expect(res.status).toBe(401);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     describe('when the site redirects the key set to a non-public address', () => {
