@@ -138,6 +138,27 @@ describe('setupInstrumentation', () => {
         expect(sentTransaction('POST /inbox')!.request?.data).toBe(body);
     });
 
+    it.each([
+        '/.ghost/activitypub/pubsub/fedify/push',
+        '/.ghost/activitypub/pubsub/ghost/push',
+    ])('does not send the body of a Pub/Sub push to %s', async (path) => {
+        const body = '{"message":{"data":"eyJrZXlzIjpbXX0="}}';
+
+        await requestFromRemoteClient(
+            [
+                `POST ${path} HTTP/1.1`,
+                'Content-Type: application/json',
+                `Content-Length: ${body.length}`,
+            ],
+            body,
+        );
+
+        await vi.waitFor(() => {
+            expect(sentTransaction(`POST ${path}`)).toBeDefined();
+        });
+        expect(sentTransaction(`POST ${path}`)!.request?.data).toBe(undefined);
+    });
+
     it('sends the site a request was for but not the client it came from', async () => {
         await requestFromRemoteClient([
             'GET /outbox HTTP/1.1',

@@ -110,6 +110,7 @@ export const knex = Knex({
               timezone: '+00:00',
           },
     pool: poolConfig,
+    compileSqlOnError: false,
 });
 
 const pool = knex.client.pool;

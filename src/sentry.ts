@@ -42,7 +42,9 @@ export function beforeSend(event: ErrorEvent, hint: EventHint) {
         event.contexts.sql = {
             operation: queryInfo.method,
             query: queryInfo.sql,
-            bindings: queryInfo.bindings,
+            bindings: queryInfo.bindings.map((binding) =>
+                isPrivateJwk(binding) ? '[Filtered]' : binding,
+            ),
         };
 
         // Add MySQL-specific error info if available
@@ -67,4 +69,18 @@ export function beforeSend(event: ErrorEvent, hint: EventHint) {
     }
 
     return event;
+}
+
+function isPrivateJwk(binding: unknown) {
+    if (typeof binding !== 'string' || !binding.startsWith('{')) {
+        return false;
+    }
+
+    try {
+        const value: unknown = JSON.parse(binding);
+
+        return typeof value === 'object' && value !== null && 'd' in value;
+    } catch {
+        return false;
+    }
 }
