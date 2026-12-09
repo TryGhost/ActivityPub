@@ -271,6 +271,22 @@ describe('Post API', () => {
         expect(response.status).toBe(404);
     });
 
+    it('should not decode percent-encoded characters in the post AP ID', async () => {
+        // The route parameter has already been decoded by the router
+        const postApId = `https://${site.host}/posts/%41`;
+
+        const ctx = getMockAppContext(postApId);
+
+        postService.getByApId = vi.fn().mockResolvedValue(error('not-a-post'));
+
+        await postController.handleGetPost(ctx);
+
+        expect(postService.getByApId).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(postService.getByApId).mock.calls[0][0].href).toBe(
+            postApId,
+        );
+    });
+
     describe('handleDeletePost', () => {
         function getMockDeleteContext(postApId: string, globaldb: unknown) {
             return {

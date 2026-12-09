@@ -84,8 +84,7 @@ export class PostController {
     @APIRoute('GET', 'post/:post_ap_id')
     @RequireRoles(GhostRole.Owner, GhostRole.Administrator)
     async handleGetPost(ctx: AppContext) {
-        const postApIdParam = requireParam(ctx, 'post_ap_id');
-        const postApId = decodeURIComponent(postApIdParam);
+        const postApId = requireParam(ctx, 'post_ap_id');
         const idAsUrl = parseURL(postApId);
 
         if (!idAsUrl) {
@@ -320,7 +319,7 @@ export class PostController {
             logger,
         });
 
-        const inReplyToId = parseURL(decodeURIComponent(id));
+        const inReplyToId = parseURL(id);
 
         if (!inReplyToId) {
             return new Response(

@@ -52,8 +52,7 @@ export class SearchController {
     async handleSearch(ctx: AppContext) {
         // Parse "query" from query parameters
         // ?query=<string>
-        const queryQuery = ctx.req.query('query');
-        const query = queryQuery ? decodeURIComponent(queryQuery) : '';
+        const query = ctx.req.query('query') ?? '';
 
         // Init search results
         const results: SearchResults = {

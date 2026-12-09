@@ -19,7 +19,7 @@ export class BlockController {
     async handleBlock(ctx: AppContext) {
         const id = requireParam(ctx, 'id');
 
-        const accountToBlock = parseURL(decodeURIComponent(id));
+        const accountToBlock = parseURL(id);
 
         if (!accountToBlock) {
             return BadRequest('Expected a URL for the ID');
@@ -59,7 +59,7 @@ export class BlockController {
     async handleUnblock(ctx: AppContext) {
         const id = requireParam(ctx, 'id');
 
-        const accountToUnblock = parseURL(decodeURIComponent(id));
+        const accountToUnblock = parseURL(id);
 
         if (!accountToUnblock) {
             return BadRequest('Expected a URL for the ID');
@@ -99,7 +99,7 @@ export class BlockController {
     async handleBlockDomain(ctx: AppContext) {
         const domainParam = requireParam(ctx, 'domain');
 
-        const domain = parseURL(decodeURIComponent(domainParam));
+        const domain = parseURL(domainParam);
         if (!domain) {
             return BadRequest('Expected a URL for the domain');
         }
@@ -119,7 +119,7 @@ export class BlockController {
     async handleUnblockDomain(ctx: AppContext) {
         const domainParam = requireParam(ctx, 'domain');
 
-        const domain = parseURL(decodeURIComponent(domainParam));
+        const domain = parseURL(domainParam);
         if (!domain) {
             return BadRequest('Expected a URL for the domain');
         }
