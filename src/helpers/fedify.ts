@@ -2,6 +2,15 @@ import type { Federation } from '@fedify/fedify';
 
 import type { ContextData } from '@/app';
 
+// Options for Fedify getters such as getAttachments() and getTags() that read
+// only values embedded in the object and skip the rest instead of fetching them
+export const embeddedOnlyGetterOptions = {
+    documentLoader: async (url: string): Promise<never> => {
+        throw new Error(`Not fetching ${url}`);
+    },
+    suppressError: true,
+};
+
 export function createFedifyCtxForHost(
     fedify: Federation<ContextData>,
     host: string,

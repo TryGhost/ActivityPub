@@ -20,6 +20,7 @@ import {
     type Result,
 } from '@/core/result';
 import { parseHttpURL, parseURL } from '@/core/url';
+import { embeddedOnlyGetterOptions } from '@/helpers/fedify';
 import {
     getLikeCountFromRemote,
     getRepostCountFromRemote,
@@ -78,7 +79,9 @@ export class PostService {
     private async getPostAttachments(
         foundObject: Note | Article,
     ): Promise<PostAttachment[]> {
-        const attachments = foundObject.getAttachments();
+        const attachments = foundObject.getAttachments(
+            embeddedOnlyGetterOptions,
+        );
         const postAttachments: PostAttachment[] = [];
 
         for await (const attachment of attachments) {
@@ -86,10 +89,12 @@ export class PostService {
                 const attachmentList = Array.isArray(attachment)
                     ? attachment
                     : [attachment].filter((a) => a !== undefined);
+
                 for (const a of attachmentList) {
                     const attachmentJson = await a.toJsonLd();
                     let url: URL | null;
                     let mediaType: string | null;
+
                     if (Array.isArray(attachmentJson.url)) {
                         if (attachmentJson.url.length === 0) {
                             // no usable URL – skip this attachment
@@ -106,8 +111,10 @@ export class PostService {
                         this.logger.error(
                             `Failed to parse URL for attachment for post ${foundObject.id}`,
                         );
+
                         continue;
                     }
+
                     postAttachments.push({
                         type: attachmentJson.type,
                         mediaType,
@@ -117,6 +124,7 @@ export class PostService {
                 }
             }
         }
+
         return postAttachments;
     }
 
@@ -124,17 +132,14 @@ export class PostService {
         object: Note | Article,
     ): Promise<Mention[]> {
         const mentionTags: { href: URL; name: string }[] = [];
+
         let tagCount = 0;
-        // Only read tags embedded in the post, never fetch them
-        for await (const tag of object.getTags({
-            documentLoader: async (url) => {
-                throw new Error(`Not fetching tag ${url}`);
-            },
-            suppressError: true,
-        })) {
+
+        for await (const tag of object.getTags(embeddedOnlyGetterOptions)) {
             if (tag instanceof FedifyMention && tag.href && tag.name) {
                 mentionTags.push({ href: tag.href, name: tag.name.toString() });
             }
+
             if (++tagCount >= MAX_TAGS_PER_POST) {
                 break;
             }
@@ -149,6 +154,7 @@ export class PostService {
                     if (isError(accountResult)) {
                         throw getError(accountResult);
                     }
+
                     return {
                         name: tag.name,
                         href: tag.href,
@@ -158,6 +164,7 @@ export class PostService {
                     this.logger.debug(
                         `Failed to lookup account for mention: ${tag.name}, error: ${err}`,
                     );
+
                     return null;
                 }
             },

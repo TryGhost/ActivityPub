@@ -2,6 +2,7 @@ import { type Actor, PropertyValue } from '@fedify/vocab';
 
 import type { AccountService } from '@/account/account.service';
 import { HANDLE_REGEX } from '@/constants';
+import { embeddedOnlyGetterOptions } from '@/helpers/fedify';
 import type { Site } from '@/site/site.service';
 
 interface Attachment {
@@ -17,7 +18,9 @@ export async function getAttachments(
 ): Promise<Attachment[]> {
     const attachments: Attachment[] = [];
 
-    for await (const attachment of actor.getAttachments()) {
+    for await (const attachment of actor.getAttachments(
+        embeddedOnlyGetterOptions,
+    )) {
         if (!(attachment instanceof PropertyValue)) {
             continue;
         }
