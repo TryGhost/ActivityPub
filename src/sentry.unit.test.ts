@@ -49,6 +49,29 @@ describe('sentry', () => {
             });
         });
 
+        it('should include knex query info for a query without bindings', () => {
+            const error = new Error('Knex query error') as KnexQueryError;
+            error.__knexQueryInfo = {
+                method: 'raw',
+                sql: 'BEGIN;',
+            };
+
+            const event = {} as ErrorEvent;
+            const hint = {
+                originalException: error,
+            } as EventHint;
+
+            expect(beforeSend(event, hint)).toMatchObject({
+                contexts: {
+                    sql: {
+                        operation: 'raw',
+                        query: 'BEGIN;',
+                        bindings: undefined,
+                    },
+                },
+            });
+        });
+
         it('should filter sensitive query bindings', () => {
             const privateKey = JSON.stringify({
                 kty: 'RSA',

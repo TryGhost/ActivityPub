@@ -42,7 +42,7 @@ export function beforeSend(event: ErrorEvent, hint: EventHint) {
         event.contexts.sql = {
             operation: queryInfo.method,
             query: queryInfo.sql,
-            bindings: queryInfo.bindings.map((binding) =>
+            bindings: queryInfo.bindings?.map((binding) =>
                 isPrivateJwk(binding) ? '[Filtered]' : binding,
             ),
         };
