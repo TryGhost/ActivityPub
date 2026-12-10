@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    getHashtagPageDomain,
     getHashtagPageUrl,
     getHashtagServiceHandle,
     normalizeHashtag,
     normalizeHashtags,
+    TAGS_PUB_DOMAIN,
 } from '@/post/hashtag';
 
 describe('normalizeHashtag', () => {
@@ -31,11 +33,11 @@ describe('normalizeHashtag', () => {
         expect(normalizeHashtag('#_')).toBeNull();
         expect(normalizeHashtag('#two words')).toBeNull();
         expect(normalizeHashtag('#with-dash')).toBeNull();
-        expect(normalizeHashtag(`#${'a'.repeat(256)}`)).toBeNull();
+        expect(normalizeHashtag(`#${'a'.repeat(101)}`)).toBeNull();
     });
 
-    it('should accept names up to 255 characters', () => {
-        expect(normalizeHashtag(`#${'a'.repeat(255)}`)).toBe('a'.repeat(255));
+    it('should accept names up to 100 characters', () => {
+        expect(normalizeHashtag(`#${'a'.repeat(100)}`)).toBe('a'.repeat(100));
     });
 });
 
@@ -47,27 +49,51 @@ describe('normalizeHashtags', () => {
     });
 });
 
+describe('getHashtagPageDomain', () => {
+    it('should default to tags.pub when the variable is not set', () => {
+        expect(getHashtagPageDomain(undefined)).toBe('tags.pub');
+    });
+
+    it('should return no domain when the variable is empty', () => {
+        expect(getHashtagPageDomain('')).toBeNull();
+        expect(getHashtagPageDomain('  ')).toBeNull();
+    });
+
+    it('should return a custom domain', () => {
+        expect(getHashtagPageDomain('tags.example.com')).toBe(
+            'tags.example.com',
+        );
+    });
+});
+
 describe('getHashtagPageUrl', () => {
-    it('should return the tags.pub page for the hashtag', () => {
-        expect(getHashtagPageUrl('coffee')?.href).toBe(
+    it('should return the page for the hashtag on the domain', () => {
+        expect(getHashtagPageUrl('coffee', TAGS_PUB_DOMAIN)?.href).toBe(
             'https://tags.pub/profile/coffee',
+        );
+        expect(getHashtagPageUrl('coffee', 'tags.example.com')?.href).toBe(
+            'https://tags.example.com/profile/coffee',
         );
     });
 
     it('should fold the name the way tags.pub does', () => {
-        expect(getHashtagPageUrl('Café_Culture')?.href).toBe(
+        expect(getHashtagPageUrl('Café_Culture', TAGS_PUB_DOMAIN)?.href).toBe(
             'https://tags.pub/profile/cafeculture',
         );
-        expect(getHashtagPageUrl('ＧＨＯＳＴ')?.href).toBe(
+        expect(getHashtagPageUrl('ＧＨＯＳＴ', TAGS_PUB_DOMAIN)?.href).toBe(
             'https://tags.pub/profile/ghost',
         );
-        expect(getHashtagPageUrl('Кофе')?.href).toBe(
+        expect(getHashtagPageUrl('Кофе', TAGS_PUB_DOMAIN)?.href).toBe(
             'https://tags.pub/profile/kofe',
         );
     });
 
     it('should return null if nothing is left after folding', () => {
-        expect(getHashtagPageUrl('_')).toBeNull();
+        expect(getHashtagPageUrl('_', TAGS_PUB_DOMAIN)).toBeNull();
+    });
+
+    it('should return null without a domain', () => {
+        expect(getHashtagPageUrl('coffee', null)).toBeNull();
     });
 });
 

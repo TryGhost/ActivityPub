@@ -132,9 +132,11 @@ export class FixtureManager {
         {
             type = PostType.Note,
             inReplyTo,
+            hashtags,
         }: {
             type?: CreatePostType;
             inReplyTo?: Post;
+            hashtags?: string[];
         } = {},
     ) {
         let apId = null;
@@ -151,6 +153,7 @@ export class FixtureManager {
                     ? faker.lorem.paragraph()
                     : faker.lorem.sentence(),
             title: type === PostType.Article ? faker.lorem.sentence() : null,
+            hashtags,
         });
 
         await this.postRepository.save(post);

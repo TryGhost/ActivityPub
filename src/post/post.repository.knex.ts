@@ -209,13 +209,21 @@ export class KnexPostRepository {
             return;
         }
 
+        // Hashtags are shared between posts, so they are looked up and created
+        // before the transaction starts. Inside it, locks on the rows of a
+        // popular hashtag would be held until the whole save commits.
+        const hashtagsToSave = post.getChangedHashtags();
+        const hashtagIds =
+            isNewPost && hashtagsToSave !== null && isPublicPost(post)
+                ? await this.getOrCreateHashtagIds(hashtagsToSave)
+                : [];
+
         const transaction = await this.db.transaction();
 
         try {
             const { likesToAdd, likesToRemove } = post.getChangedLikes();
             const { repostsToAdd, repostsToRemove } = post.getChangedReposts();
             const mentionsToAdd = post.mentions;
-            const hashtagsToSave = post.getChangedHashtags();
             let likeAccountIds: number[] = [];
             let repostAccountIds: number[] = [];
             let wasDeleted = false;
@@ -284,10 +292,10 @@ export class KnexPostRepository {
                     await this.insertMentions(post, mentionsToAdd, transaction);
                 }
 
-                if (hashtagsToSave !== null) {
-                    await this.insertHashtags(
+                if (hashtagIds.length > 0) {
+                    await this.insertPostHashtags(
                         post,
-                        hashtagsToSave,
+                        hashtagIds,
                         transaction,
                     );
                 }
@@ -953,42 +961,69 @@ export class KnexPostRepository {
     }
 
     /**
-     * Insert hashtags of a post into the database, creating hashtags that
-     * don't exist yet. Only public posts are listed under their hashtags.
+     * Get the IDs of hashtags, creating the ones that don't exist yet. Runs
+     * outside of a transaction so that locks on hashtag rows are released
+     * right away, and so that hashtags that already exist don't use up
+     * auto-increment values.
      *
-     * @param post Post to insert hashtags for
      * @param names Normalized hashtag names
-     * @param transaction Database transaction to use
      */
-    private async insertHashtags(
-        post: Post,
-        names: string[],
-        transaction: Knex.Transaction,
-    ) {
-        if (names.length === 0 || !isPublicPost(post)) {
-            return;
+    private async getOrCreateHashtagIds(names: string[]): Promise<number[]> {
+        if (names.length === 0) {
+            return [];
         }
 
         // Insert in a consistent order to avoid deadlocks between concurrent
-        // transactions creating the same hashtags
+        // saves creating the same hashtags
         const sortedNames = [...names].sort();
 
-        await transaction('hashtags')
-            .insert(sortedNames.map((name) => ({ name })))
+        const findHashtags = (namesToFind: string[]) =>
+            this.db('hashtags')
+                .select<{ id: number; name: string }[]>('id', 'name')
+                .whereRaw(
+                    `name_hash IN (${namesToFind.map(() => 'UNHEX(SHA2(?, 256))').join(', ')})`,
+                    namesToFind,
+                );
+
+        const existing = await findHashtags(sortedNames);
+        const existingNames = new Set(existing.map((hashtag) => hashtag.name));
+        const missingNames = sortedNames.filter(
+            (name) => !existingNames.has(name),
+        );
+
+        if (missingNames.length === 0) {
+            return existing.map((hashtag) => hashtag.id);
+        }
+
+        // Another save can create the same hashtag in the meantime, which the
+        // unique key on the hash rejects. Ignore that and read the IDs again.
+        await this.db('hashtags')
+            .insert(missingNames.map((name) => ({ name })))
             .onConflict()
             .ignore();
 
-        const hashtags: { id: number }[] = await transaction('hashtags')
-            .select('id')
-            .whereRaw(
-                `name_hash IN (${sortedNames.map(() => 'UNHEX(SHA2(?, 256))').join(', ')})`,
-                sortedNames,
-            );
+        const hashtags = await findHashtags(sortedNames);
 
+        return hashtags.map((hashtag) => hashtag.id);
+    }
+
+    /**
+     * Insert the hashtags of a post into the database. Only public posts are
+     * listed under their hashtags.
+     *
+     * @param post Post to insert hashtags for
+     * @param hashtagIds IDs of the hashtags of the post
+     * @param transaction Database transaction to use
+     */
+    private async insertPostHashtags(
+        post: Post,
+        hashtagIds: number[],
+        transaction: Knex.Transaction,
+    ) {
         await transaction('post_hashtags').insert(
-            hashtags.map((hashtag) => ({
+            hashtagIds.map((hashtagId) => ({
                 post_id: post.id,
-                hashtag_id: hashtag.id,
+                hashtag_id: hashtagId,
                 published_at: post.publishedAt,
             })),
         );

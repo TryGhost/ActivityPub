@@ -10,10 +10,16 @@
 import anyAscii from 'any-ascii';
 
 /**
- * Maximum length of a hashtag name, in code points. Matches the size of the
- * `hashtags.name` column.
+ * Maximum length of a hashtag name, in code points. Fits in the
+ * `hashtags.name` column, which holds 100 characters.
  */
-const MAX_HASHTAG_LENGTH = 255;
+const MAX_HASHTAG_LENGTH = 100;
+
+/**
+ * Maximum number of distinct hashtags kept for a post. Remote servers can
+ * send any number of tags, and a handful is enough to list a post.
+ */
+export const MAX_HASHTAGS_PER_POST = 30;
 
 const HASHTAG_NAME_REGEX = /^[\p{L}\p{M}\p{N}_]+$/u;
 const HASHTAG_LETTER_REGEX = /\p{L}/u;
@@ -82,16 +88,41 @@ export function normalizeHashtags(names: string[]): string[] {
 export const TAGS_PUB_DOMAIN = 'tags.pub';
 
 /**
- * Get the URL of the tags.pub page for a hashtag, which shows the public
- * posts with the hashtag from across the Fediverse.
+ * Get the domain of the hashtag pages that hashtags are linked to, from the
+ * value of the `HASHTAG_PAGE_DOMAIN` environment variable. Hashtags link to
+ * tags.pub if it is not set, and to no page if it is empty.
+ *
+ * @param value Value of the environment variable, `undefined` if not set
+ * @returns Domain of the hashtag pages, or `null` for no hashtag pages
+ */
+export function getHashtagPageDomain(value: string | undefined): string | null {
+    if (value === undefined) {
+        return TAGS_PUB_DOMAIN;
+    }
+
+    return value.trim() || null;
+}
+
+/**
+ * Get the URL of the page for a hashtag on a hashtag server, which shows the
+ * public posts with the hashtag from across the Fediverse.
  *
  * tags.pub files posts under the hashtag folded into lowercase ASCII letters
  * and digits (`#Café_Culture` under `cafeculture`), so the name is folded the
- * same way. Returns null if nothing is left after folding.
+ * same way. Returns null if nothing is left after folding, or if there is no
+ * hashtag server.
  *
  * @param name Hashtag name, without a leading `#`
+ * @param domain Domain of the hashtag server, or `null` for none
  */
-export function getHashtagPageUrl(name: string): URL | null {
+export function getHashtagPageUrl(
+    name: string,
+    domain: string | null,
+): URL | null {
+    if (domain === null) {
+        return null;
+    }
+
     const folded = anyAscii(name.normalize('NFKC'))
         .toLowerCase()
         .replace(/[^a-z0-9]/g, '');
@@ -100,7 +131,7 @@ export function getHashtagPageUrl(name: string): URL | null {
         return null;
     }
 
-    return new URL(`https://${TAGS_PUB_DOMAIN}/profile/${folded}`);
+    return new URL(`https://${domain}/profile/${folded}`);
 }
 
 /**

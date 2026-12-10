@@ -29,6 +29,7 @@ import {
 } from '@/dispatchers';
 import type { HostDataContextLoader } from '@/http/host-data-context-loader';
 import type { ModerationService } from '@/moderation/moderation.service';
+import { TAGS_PUB_DOMAIN } from '@/post/hashtag';
 import { OutboxType, Post, PostType } from '@/post/post.entity';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import type { PostService } from '@/post/post.service';
@@ -183,6 +184,7 @@ describe('dispatchers', () => {
             const dispatcher = createOutboxDispatcher(
                 mockPostServiceForOutbox,
                 mockHostDataContextLoaderForOutbox,
+                TAGS_PUB_DOMAIN,
             );
 
             const result = await dispatcher(outboxCtx, 'test-handle', cursor);
@@ -202,6 +204,7 @@ describe('dispatchers', () => {
             const dispatcher = createOutboxDispatcher(
                 mockPostServiceForOutbox,
                 mockHostDataContextLoaderForOutbox,
+                TAGS_PUB_DOMAIN,
             );
 
             await expect(
@@ -217,6 +220,7 @@ describe('dispatchers', () => {
             const dispatcher = createOutboxDispatcher(
                 mockPostServiceForOutbox,
                 mockHostDataContextLoaderForOutbox,
+                TAGS_PUB_DOMAIN,
             );
 
             await expect(
@@ -232,6 +236,7 @@ describe('dispatchers', () => {
             const dispatcher = createOutboxDispatcher(
                 mockPostServiceForOutbox,
                 mockHostDataContextLoaderForOutbox,
+                TAGS_PUB_DOMAIN,
             );
 
             await expect(
@@ -265,6 +270,7 @@ describe('dispatchers', () => {
             const dispatcher = createOutboxDispatcher(
                 mockPostServiceForOutbox,
                 mockHostDataContextLoaderForOutbox,
+                TAGS_PUB_DOMAIN,
             );
 
             const result = await dispatcher(outboxCtx, 'test-handle', cursor);
@@ -292,6 +298,7 @@ describe('dispatchers', () => {
             const dispatcher = createOutboxDispatcher(
                 mockPostServiceForOutbox,
                 mockHostDataContextLoaderForOutbox,
+                TAGS_PUB_DOMAIN,
             );
 
             const result = await dispatcher(outboxCtx, 'test-handle', cursor);
@@ -334,6 +341,7 @@ describe('dispatchers', () => {
             const dispatcher = createOutboxDispatcher(
                 mockPostServiceForOutbox,
                 mockHostDataContextLoaderForOutbox,
+                TAGS_PUB_DOMAIN,
             );
 
             const result = await dispatcher(outboxCtx, 'test-handle', cursor);
@@ -390,6 +398,7 @@ describe('dispatchers', () => {
             const dispatcher = createOutboxDispatcher(
                 mockPostServiceForOutbox,
                 mockHostDataContextLoaderForOutbox,
+                TAGS_PUB_DOMAIN,
             );
 
             const result = await dispatcher(outboxCtx, 'test-handle', cursor);
@@ -441,6 +450,7 @@ describe('dispatchers', () => {
             const dispatcher = createOutboxDispatcher(
                 mockPostServiceForOutbox,
                 mockHostDataContextLoaderForOutbox,
+                TAGS_PUB_DOMAIN,
             );
 
             const result = await dispatcher(outboxCtx, 'test-handle', cursor);

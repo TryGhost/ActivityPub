@@ -2,7 +2,7 @@ CREATE TABLE hashtags (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     created_at TIMESTAMP(6) NULL DEFAULT CURRENT_TIMESTAMP(6),
 
-    name VARCHAR(255) NOT NULL,
+    name VARCHAR(100) NOT NULL,
     name_hash BINARY(32) GENERATED ALWAYS AS (UNHEX(SHA2(name, 256))) STORED,
 
     UNIQUE KEY uk_hashtags_name_hash (name_hash),

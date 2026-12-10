@@ -8,7 +8,7 @@ import { error, ok, type Result } from '@/core/result';
 import { parseURL } from '@/core/url';
 import { normalizePlainText, sanitizeHtml } from '@/helpers/html';
 import { ContentPreparer, type PrepareContentOptions } from '@/post/content';
-import { normalizeHashtags } from '@/post/hashtag';
+import { MAX_HASHTAGS_PER_POST, normalizeHashtags } from '@/post/hashtag';
 
 /** @see PostSummary.parse to get a branded PostSummary */
 export type PostSummary = string & { readonly __brand: unique symbol };
@@ -182,7 +182,10 @@ export function getPublishedHashtags(
     post: Pick<Post, 'type' | 'content'>,
 ): string[] {
     if (post.type === PostType.Note && post.content) {
-        return ContentPreparer.findHashtagsInText(post.content);
+        return ContentPreparer.findHashtagsInText(post.content).slice(
+            0,
+            MAX_HASHTAGS_PER_POST,
+        );
     }
 
     return [];
@@ -450,7 +453,9 @@ export class Post extends BaseEntity {
 
     /**
      * Get the normalized names of the hashtags to save for this post, or null
-     * if they have not changed since the post was loaded
+     * if there are none to save. Hashtags are set when a post is created and
+     * are not changed afterwards: remote posts are only processed once, and
+     * Ghost articles, the only posts that are updated, have no hashtags.
      */
     getChangedHashtags(): string[] | null {
         const hashtags = this.hashtagsToSave;

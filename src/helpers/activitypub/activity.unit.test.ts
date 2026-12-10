@@ -15,6 +15,7 @@ import {
     buildCreateActivityAndObjectFromPost,
     buildUpdateActivityAndObjectFromPost,
 } from '@/helpers/activitypub/activity';
+import { TAGS_PUB_DOMAIN } from '@/post/hashtag';
 import { Audience, Post, PostType } from '@/post/post.entity';
 import {
     createTestExternalAccount,
@@ -67,6 +68,7 @@ describe('Build activity', () => {
             const result = await buildCreateActivityAndObjectFromPost(
                 post,
                 context,
+                TAGS_PUB_DOMAIN,
             );
 
             expect(result.createActivity).toBeInstanceOf(Create);
@@ -110,6 +112,7 @@ describe('Build activity', () => {
             const result = await buildCreateActivityAndObjectFromPost(
                 post,
                 context,
+                TAGS_PUB_DOMAIN,
             );
 
             expect(result.createActivity).toBeInstanceOf(Create);
@@ -156,6 +159,7 @@ describe('Build activity', () => {
             const result = await buildCreateActivityAndObjectFromPost(
                 post,
                 context,
+                TAGS_PUB_DOMAIN,
             );
 
             expect(result.createActivity).toBeInstanceOf(Create);
@@ -200,6 +204,7 @@ describe('Build activity', () => {
             const result = await buildCreateActivityAndObjectFromPost(
                 post,
                 context,
+                TAGS_PUB_DOMAIN,
             );
 
             expect(result.createActivity).toBeInstanceOf(Create);
@@ -216,45 +221,72 @@ describe('Build activity', () => {
             );
         });
 
-        it('should include hashtags in the Note object', async () => {
-            const author = Object.create(AccountEntity);
-            author.id = 123;
-            author.username = 'testuser';
-            author.apId = new URL('https://example.com/user/foo');
-            author.apFollowers = new URL(
-                'https://example.com/user/foo/followers',
-            );
+        describe('hashtags', () => {
+            const getHashtagTags = async (hashtagPageDomain: string | null) => {
+                const author = Object.create(AccountEntity);
+                author.id = 123;
+                author.username = 'testuser';
+                author.apId = new URL('https://example.com/user/foo');
+                author.apFollowers = new URL(
+                    'https://example.com/user/foo/followers',
+                );
 
-            const post = Object.create(Post);
-            post.id = 'post-123';
-            post.author = author;
-            post.type = PostType.Note;
-            post.content = '<p>Hello #Ghost and #café</p>';
-            post.apId = new URL('https://example.com/note/post-123');
-            post.mentions = [];
-            post.uuid = 'cb1e7e92-5560-4ceb-9272-7e9d0e2a7da4';
-            post.publishedAt = new Date('2025-01-01T00:00:00Z');
+                const post = Object.create(Post);
+                post.id = 'post-123';
+                post.author = author;
+                post.type = PostType.Note;
+                post.content = '<p>Hello #Ghost and #café</p>';
+                post.apId = new URL('https://example.com/note/post-123');
+                post.mentions = [];
+                post.uuid = 'cb1e7e92-5560-4ceb-9272-7e9d0e2a7da4';
+                post.publishedAt = new Date('2025-01-01T00:00:00Z');
 
-            const result = await buildCreateActivityAndObjectFromPost(
-                post,
-                context,
-            );
+                const result = await buildCreateActivityAndObjectFromPost(
+                    post,
+                    context,
+                    hashtagPageDomain,
+                );
 
-            const noteJsonLd = (await result.fedifyObject.toJsonLd()) as {
-                tag: unknown;
+                const noteJsonLd = (await result.fedifyObject.toJsonLd()) as {
+                    tag: unknown;
+                };
+
+                return noteJsonLd.tag;
             };
-            expect(noteJsonLd.tag).toEqual([
-                {
-                    type: 'Hashtag',
-                    href: 'https://tags.pub/profile/ghost',
-                    name: '#Ghost',
-                },
-                {
-                    type: 'Hashtag',
-                    href: 'https://tags.pub/profile/cafe',
-                    name: '#café',
-                },
-            ]);
+
+            it('should link hashtags to the hashtag page domain', async () => {
+                expect(await getHashtagTags(TAGS_PUB_DOMAIN)).toEqual([
+                    {
+                        type: 'Hashtag',
+                        href: 'https://tags.pub/profile/ghost',
+                        name: '#Ghost',
+                    },
+                    {
+                        type: 'Hashtag',
+                        href: 'https://tags.pub/profile/cafe',
+                        name: '#café',
+                    },
+                ]);
+                expect(await getHashtagTags('tags.example.com')).toEqual([
+                    {
+                        type: 'Hashtag',
+                        href: 'https://tags.example.com/profile/ghost',
+                        name: '#Ghost',
+                    },
+                    {
+                        type: 'Hashtag',
+                        href: 'https://tags.example.com/profile/cafe',
+                        name: '#café',
+                    },
+                ]);
+            });
+
+            it('should not link hashtags without a hashtag page domain', async () => {
+                expect(await getHashtagTags(null)).toEqual([
+                    { type: 'Hashtag', name: '#Ghost' },
+                    { type: 'Hashtag', name: '#café' },
+                ]);
+            });
         });
 
         it('should throw an error for unsupported post types', async () => {
@@ -270,7 +302,11 @@ describe('Build activity', () => {
             post.publishedAt = new Date('2025-01-12T10:30:00Z');
 
             await expect(
-                buildCreateActivityAndObjectFromPost(post, context),
+                buildCreateActivityAndObjectFromPost(
+                    post,
+                    context,
+                    TAGS_PUB_DOMAIN,
+                ),
             ).rejects.toThrow('Unsupported post type: 5');
         });
     });
@@ -298,6 +334,7 @@ describe('Build activity', () => {
             const result = await buildUpdateActivityAndObjectFromPost(
                 post,
                 context,
+                TAGS_PUB_DOMAIN,
             );
 
             expect(result.updateActivity).toBeInstanceOf(Update);
@@ -336,6 +373,7 @@ describe('Build activity', () => {
             const result = await buildUpdateActivityAndObjectFromPost(
                 post,
                 context,
+                TAGS_PUB_DOMAIN,
             );
 
             expect(result.updateActivity).toBeInstanceOf(Update);

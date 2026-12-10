@@ -92,6 +92,7 @@ import { ModerationService } from '@/moderation/moderation.service';
 import { GCloudPubSubPushMessageQueue } from '@/mq/gcloud-pubsub-push/mq';
 import { NotificationService } from '@/notification/notification.service';
 import { NotificationEventService } from '@/notification/notification-event.service';
+import { getHashtagPageDomain } from '@/post/hashtag';
 import { HashtagPostsImportService } from '@/post/hashtag-posts-import.service';
 import { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostService } from '@/post/post.service';
@@ -300,6 +301,10 @@ export function registerDependencies(
     );
 
     container.register('flagService', asValue(new FlagService([])));
+    container.register(
+        'hashtagPageDomain',
+        asValue(getHashtagPageDomain(process.env.HASHTAG_PAGE_DOMAIN)),
+    );
 
     container.register(
         'fedify',

@@ -9,7 +9,7 @@ import { AccountService } from '@/account/account.service';
 import type { Account as AccountType, Site } from '@/account/types';
 import { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { AsyncEvents } from '@/core/events';
-import { FeedService } from '@/feed/feed.service';
+import { FeedService, InvalidFeedCursorError } from '@/feed/feed.service';
 import { ModerationService } from '@/moderation/moderation.service';
 import {
     Audience,
@@ -1426,6 +1426,75 @@ describe('FeedService', () => {
                 olderPost.id,
             ]);
             expect(page2.nextCursor).toBeNull();
+        });
+
+        it('should not skip posts with the same published date at a page boundary', async () => {
+            const feedService = new FeedService(client, moderationService);
+            const viewerAccount =
+                await createInternalAccount('hashtag-viewer.com');
+            const author = await createExternalAccount('hashtag-author.com');
+            const publishedAt = new Date('2024-01-01T10:00:00Z');
+
+            const sameDatePosts = [];
+            for (let index = 0; index < 5; index++) {
+                const post = await createPost(author, {
+                    type: PostType.Note,
+                    hashtags: ['news'],
+                    publishedAt,
+                });
+                await postRepository.save(post);
+                sameDatePosts.push(post);
+            }
+            const olderPost = await createPost(author, {
+                type: PostType.Note,
+                hashtags: ['news'],
+                publishedAt: new Date('2023-12-31T10:00:00Z'),
+            });
+            await postRepository.save(olderPost);
+
+            const postIds: number[] = [];
+            let cursor: string | null = null;
+            let pages = 0;
+
+            do {
+                const page = await feedService.getHashtagFeedData(
+                    'news',
+                    viewerAccount.id,
+                    2,
+                    cursor,
+                );
+                postIds.push(...page.results.map((result) => result.post_id));
+                cursor = page.nextCursor;
+                pages++;
+            } while (cursor !== null);
+
+            expect(pages).toBe(3);
+            expect(postIds).toEqual([
+                ...sameDatePosts.map((post) => post.id).reverse(),
+                olderPost.id,
+            ]);
+        });
+
+        it('should reject a cursor that is not a hashtag feed cursor', async () => {
+            const feedService = new FeedService(client, moderationService);
+            const viewerAccount =
+                await createInternalAccount('hashtag-viewer.com');
+            const author = await createExternalAccount('hashtag-author.com');
+            await postRepository.save(
+                await createPost(author, {
+                    type: PostType.Note,
+                    hashtags: ['news'],
+                }),
+            );
+
+            await expect(
+                feedService.getHashtagFeedData(
+                    'news',
+                    viewerAccount.id,
+                    10,
+                    '2024-01-01T10:00:00.000Z',
+                ),
+            ).rejects.toThrow(InvalidFeedCursorError);
         });
     });
 

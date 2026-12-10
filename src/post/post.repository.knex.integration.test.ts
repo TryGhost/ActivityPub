@@ -1540,6 +1540,56 @@ describe('KnexPostRepository', () => {
             ]);
         });
 
+        it('does not use up hashtag IDs when the hashtags already exist', async () => {
+            const site = await siteService.initialiseSiteForHost(
+                'testing-hashtags.com',
+            );
+            const account = await getAccountForSite(site);
+
+            await postRepository.save(Post.createNote(account, '#news'));
+            await postRepository.save(Post.createNote(account, '#news'));
+            await postRepository.save(Post.createNote(account, '#news'));
+            await postRepository.save(Post.createNote(account, '#ghost'));
+
+            const news = await client('hashtags').where('name', 'news').first();
+            const ghost = await client('hashtags')
+                .where('name', 'ghost')
+                .first();
+
+            expect(ghost.id).toBe(news.id + 1);
+        });
+
+        it('saves the hashtags of posts saved at the same time', async () => {
+            const site = await siteService.initialiseSiteForHost(
+                'testing-hashtags.com',
+            );
+            const account = await getAccountForSite(site);
+            const posts = [
+                Post.createNote(account, '#news #ghost'),
+                Post.createNote(account, '#ghost #news'),
+                Post.createNote(account, '#news #ghost #coffee'),
+            ];
+
+            await Promise.all(posts.map((post) => postRepository.save(post)));
+
+            expect(await getHashtagNamesForPost(posts[0])).toEqual([
+                'ghost',
+                'news',
+            ]);
+            expect(await getHashtagNamesForPost(posts[1])).toEqual([
+                'ghost',
+                'news',
+            ]);
+            expect(await getHashtagNamesForPost(posts[2])).toEqual([
+                'coffee',
+                'ghost',
+                'news',
+            ]);
+            expect(await client('hashtags').count('* as c')).toEqual([
+                { c: 3 },
+            ]);
+        });
+
         it('does not save hashtags for an article', async () => {
             const site = await siteService.initialiseSiteForHost(
                 'testing-hashtags.com',

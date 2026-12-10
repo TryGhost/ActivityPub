@@ -206,7 +206,7 @@ CREATE TABLE `ghost_ap_post_mappings` (
 CREATE TABLE `hashtags` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `created_at` timestamp(6) NULL DEFAULT CURRENT_TIMESTAMP(6),
-  `name` varchar(255) NOT NULL,
+  `name` varchar(100) NOT NULL,
   `name_hash` binary(32) GENERATED ALWAYS AS (unhex(sha2(`name`,256))) STORED,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_hashtags_name_hash` (`name_hash`),

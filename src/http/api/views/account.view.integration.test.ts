@@ -347,6 +347,16 @@ describe('AccountView', () => {
             expect(view!.blueskyHandleConfirmed).toBe(true);
         });
 
+        it('should include that hashtags are supported for the request user', async () => {
+            const [siteAccount] = await fixtureManager.createInternalAccount();
+
+            const view = (await accountView.viewById(siteAccount.id, {
+                requestUserAccount: siteAccount,
+            })) as AccountDTOWithBluesky;
+
+            expect(view.supportsHashtags).toBe(true);
+        });
+
         it('should not include the Bluesky integration data when the account is not for the request user', async () => {
             const [siteAccount] = await fixtureManager.createInternalAccount();
             const [requestUserAccount] =
@@ -364,6 +374,7 @@ describe('AccountView', () => {
             expect('blueskyEnabled' in view!).toBe(false);
             expect('blueskyHandle' in view!).toBe(false);
             expect('blueskyHandleConfirmed' in view!).toBe(false);
+            expect('supportsHashtags' in view!).toBe(false);
         });
     });
 

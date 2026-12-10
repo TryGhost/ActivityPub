@@ -3,10 +3,12 @@ import * as Sentry from '@sentry/node';
 import type { Account } from '@/account/account.entity';
 import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import type { AppContext } from '@/app';
-import type {
-    FeedService,
-    FeedType,
-    GetFeedDataResultRow,
+import {
+    type FeedService,
+    type FeedType,
+    type GetFeedDataResult,
+    type GetFeedDataResultRow,
+    InvalidFeedCursorError,
 } from '@/feed/feed.service';
 import { normalizePlainText } from '@/helpers/html';
 import { requireParam } from '@/http/api/helpers/request';
@@ -49,20 +51,55 @@ export class FeedController {
         return this.handleGetFeed(ctx, 'Inbox');
     }
 
-    private async handleGetFeed(ctx: AppContext, feedType: FeedType) {
-        const queryCursor = ctx.req.query('next');
-        const cursor = queryCursor ? decodeURIComponent(queryCursor) : null;
-
+    /**
+     * Get the pagination parameters of a feed request
+     *
+     * @returns The cursor and limit, or null if either is invalid
+     */
+    private getPaginationParams(
+        ctx: AppContext,
+    ): { cursor: string | null; limit: number } | null {
         const queryLimit = ctx.req.query('limit');
         const limit = queryLimit
             ? Number(queryLimit)
             : DEFAULT_FEED_POSTS_LIMIT;
 
-        if (limit > MAX_FEED_POSTS_LIMIT) {
+        if (
+            !Number.isInteger(limit) ||
+            limit < 1 ||
+            limit > MAX_FEED_POSTS_LIMIT
+        ) {
+            return null;
+        }
+
+        const queryCursor = ctx.req.query('next');
+
+        if (!queryCursor) {
+            return { cursor: null, limit };
+        }
+
+        try {
+            return { cursor: decodeURIComponent(queryCursor), limit };
+        } catch (error) {
+            // The cursor was already decoded and contains a stray `%`
+            if (error instanceof URIError) {
+                return null;
+            }
+
+            throw error;
+        }
+    }
+
+    private async handleGetFeed(ctx: AppContext, feedType: FeedType) {
+        const pagination = this.getPaginationParams(ctx);
+
+        if (pagination === null) {
             return new Response(null, {
                 status: 400,
             });
         }
+
+        const { cursor, limit } = pagination;
 
         const account = ctx.get('account');
 
@@ -117,19 +154,15 @@ export class FeedController {
             });
         }
 
-        const queryCursor = ctx.req.query('next');
-        const cursor = queryCursor ? decodeURIComponent(queryCursor) : null;
+        const pagination = this.getPaginationParams(ctx);
 
-        const queryLimit = ctx.req.query('limit');
-        const limit = queryLimit
-            ? Number(queryLimit)
-            : DEFAULT_FEED_POSTS_LIMIT;
-
-        if (limit > MAX_FEED_POSTS_LIMIT) {
+        if (pagination === null) {
             return new Response(null, {
                 status: 400,
             });
         }
+
+        const { cursor, limit } = pagination;
 
         const account = ctx.get('account');
 
@@ -165,29 +198,38 @@ export class FeedController {
             });
         }
 
-        const queryCursor = ctx.req.query('next');
-        const cursor = queryCursor ? decodeURIComponent(queryCursor) : null;
+        const pagination = this.getPaginationParams(ctx);
 
-        const queryLimit = ctx.req.query('limit');
-        const limit = queryLimit
-            ? Number(queryLimit)
-            : DEFAULT_FEED_POSTS_LIMIT;
-
-        if (limit > MAX_FEED_POSTS_LIMIT) {
+        if (pagination === null) {
             return new Response(null, {
                 status: 400,
             });
         }
 
+        const { cursor, limit } = pagination;
+
         const account = ctx.get('account');
 
-        const { results, nextCursor } =
-            await this.feedService.getHashtagFeedData(
+        let feed: GetFeedDataResult;
+
+        try {
+            feed = await this.feedService.getHashtagFeedData(
                 hashtag,
                 account.id,
                 limit,
                 cursor,
             );
+        } catch (error) {
+            if (error instanceof InvalidFeedCursorError) {
+                return new Response(null, {
+                    status: 400,
+                });
+            }
+
+            throw error;
+        }
+
+        const { results, nextCursor } = feed;
 
         const posts = this.mapFeedResultsToPostDTO(results, account);
 

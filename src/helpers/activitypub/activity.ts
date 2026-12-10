@@ -18,12 +18,15 @@ import type { FedifyContext } from '@/app';
 import { getHashtagPageUrl } from '@/post/hashtag';
 import { getPublishedHashtags, type Post, PostType } from '@/post/post.entity';
 
-export function getHashtagsForPost(post: Post): Hashtag[] {
+export function getHashtagsForPost(
+    post: Post,
+    hashtagPageDomain: string | null,
+): Hashtag[] {
     return getPublishedHashtags(post).map(
         (name) =>
             new Hashtag({
                 name: `#${name}`,
-                href: getHashtagPageUrl(name) ?? undefined,
+                href: getHashtagPageUrl(name, hashtagPageDomain) ?? undefined,
             }),
     );
 }
@@ -31,6 +34,7 @@ export function getHashtagsForPost(post: Post): Hashtag[] {
 async function getFedifyObjectForPost(
     post: Post,
     ctx: FedifyContext,
+    hashtagPageDomain: string | null,
     replyTarget: URL | null = null,
 ): Promise<{ fedifyObject: FedifyNote | Article; ccs: URL[] }> {
     let fedifyObject: FedifyNote | Article;
@@ -72,7 +76,7 @@ async function getFedifyObjectForPost(
                               }),
                       )
                 : undefined,
-            tags: [...mentions, ...getHashtagsForPost(post)],
+            tags: [...mentions, ...getHashtagsForPost(post, hashtagPageDomain)],
             to: PUBLIC_COLLECTION,
             ccs: ccs,
         });
@@ -106,12 +110,15 @@ async function getFedifyObjectForPost(
 export async function buildCreateActivityAndObjectFromPost(
     post: Post,
     ctx: FedifyContext,
+    /** Domain of the hashtag pages hashtags link to, `null` for no links */
+    hashtagPageDomain: string | null,
     /** The post a reply answers, which the Post entity only knows by its database id */
     replyTarget: URL | null = null,
 ): Promise<{ createActivity: Create; fedifyObject: FedifyNote | Article }> {
     const { fedifyObject, ccs } = await getFedifyObjectForPost(
         post,
         ctx,
+        hashtagPageDomain,
         replyTarget,
     );
     const createActivity = new Create({
@@ -131,8 +138,13 @@ export async function buildCreateActivityAndObjectFromPost(
 export async function buildUpdateActivityAndObjectFromPost(
     post: Post,
     ctx: FedifyContext,
+    hashtagPageDomain: string | null,
 ): Promise<{ updateActivity: Update; fedifyObject: FedifyNote | Article }> {
-    const { fedifyObject, ccs } = await getFedifyObjectForPost(post, ctx);
+    const { fedifyObject, ccs } = await getFedifyObjectForPost(
+        post,
+        ctx,
+        hashtagPageDomain,
+    );
     const updateActivity = new Update({
         id: ctx.getObjectUri(Update, { id: randomUUID() }),
         actor: post.author.apId,

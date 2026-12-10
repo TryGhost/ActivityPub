@@ -10,6 +10,7 @@ import { AccountBlockedEvent, AccountUpdatedEvent } from '@/account/events';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { FediverseBridge } from '@/activitypub/fediverse-bridge';
 import type { FedifyContext } from '@/app';
+import { TAGS_PUB_DOMAIN } from '@/post/hashtag';
 import { Post, PostType } from '@/post/post.entity';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostCreatedEvent } from '@/post/post-created.event';
@@ -66,6 +67,7 @@ describe('FediverseBridge', () => {
             fedifyContextFactory,
             accountService,
             postRepository,
+            TAGS_PUB_DOMAIN,
         );
     });
 
@@ -168,6 +170,7 @@ describe('FediverseBridge', () => {
             fedifyContextFactory,
             accountService,
             postRepository,
+            TAGS_PUB_DOMAIN,
         );
         await bridge.init();
 
@@ -252,6 +255,7 @@ describe('FediverseBridge', () => {
             fedifyContextFactory,
             accountService,
             postRepository,
+            TAGS_PUB_DOMAIN,
         );
         await bridge.init();
 
@@ -298,6 +302,7 @@ describe('FediverseBridge', () => {
             fedifyContextFactory,
             accountService,
             postRepository,
+            TAGS_PUB_DOMAIN,
         );
         await bridge.init();
 
@@ -341,6 +346,7 @@ describe('FediverseBridge', () => {
             fedifyContextFactory,
             accountService,
             postRepository,
+            TAGS_PUB_DOMAIN,
         );
         await bridge.init();
 

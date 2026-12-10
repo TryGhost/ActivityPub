@@ -107,6 +107,11 @@ export interface AccountDTOWithBluesky extends AccountDTO {
      * it can't be
      */
     blueskyDomainHandle: DomainHandle | null;
+    /**
+     * Whether this version of the service supports hashtags. Older versions
+     * leave the field out.
+     */
+    supportsHashtags: true;
 }
 
 export type AuthorDTO = Pick<
