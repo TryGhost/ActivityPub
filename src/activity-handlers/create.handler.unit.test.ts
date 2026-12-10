@@ -169,5 +169,30 @@ describe('CreateHandler', () => {
                 mockCreateJson,
             );
         });
+
+        it('should fail when the Create activity cannot be stored', async () => {
+            const storeError = new Error('ER_DATA_TOO_LONG');
+
+            vi.mocked(mockPostService.getByApId).mockResolvedValue(
+                ok({} as Post),
+            );
+            mockGlobalDb.set.mockRejectedValue(storeError);
+
+            const mockCreate = {
+                id: new URL('https://example.com/create/123'),
+                objectId: new URL('https://example.com/post/123'),
+                toIds: [PUBLIC_COLLECTION],
+                ccIds: [],
+                toJsonLd: vi.fn().mockResolvedValue({}),
+            } as unknown as Create;
+
+            await expect(
+                handler.handle(mockContext, mockCreate),
+            ).rejects.toThrow(storeError);
+            expect(mockGlobalDb.set).toHaveBeenCalledWith(
+                [mockCreate.id?.href],
+                expect.anything(),
+            );
+        });
     });
 });
