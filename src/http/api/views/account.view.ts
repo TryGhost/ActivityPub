@@ -94,7 +94,7 @@ export class AccountView {
         }
 
         // If the request user is requesting their own account, include
-        // Bluesky integration data
+        // Bluesky integration data and the features the service supports
         const shouldIncludeBlueskyIntegrationData =
             context.requestUserAccount?.id &&
             accountData.id === context.requestUserAccount.id;
@@ -126,6 +126,7 @@ export class AccountView {
                       blueskyHandle,
                       blueskyHandleConfirmed,
                       blueskyDomainHandle,
+                      supportsHashtags: true,
                   }
                 : {}),
         };
