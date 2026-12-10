@@ -39,6 +39,11 @@ the previous row's `ghost_uuid` is set to `null` and the new row takes
 the UUID. The previous row's account data stays intact; only the UUID
 claim is released.
 
+The lookup that finds the existing row ignores case, accents and
+character width. The previous host's `site_uuid` is therefore compared
+with the value stored on its row, not with the spelling the new host
+reports.
+
 ### Aliased hosts
 
 Managed Ghost hosting providers typically give each install two valid
