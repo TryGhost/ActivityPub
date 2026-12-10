@@ -973,17 +973,33 @@ export class KnexPostRepository {
         // transactions creating the same hashtags
         const sortedNames = [...names].sort();
 
-        await transaction('hashtags')
-            .insert(sortedNames.map((name) => ({ name })))
-            .onConflict()
-            .ignore();
+        const findHashtags = (namesToFind: string[]) =>
+            transaction('hashtags')
+                .select<{ id: number; name: string }[]>('id', 'name')
+                .whereRaw(
+                    `name_hash IN (${namesToFind.map(() => 'UNHEX(SHA2(?, 256))').join(', ')})`,
+                    namesToFind,
+                );
 
-        const hashtags: { id: number }[] = await transaction('hashtags')
-            .select('id')
-            .whereRaw(
-                `name_hash IN (${sortedNames.map(() => 'UNHEX(SHA2(?, 256))').join(', ')})`,
-                sortedNames,
-            );
+        // Only missing hashtags are inserted, as an ignored insert still uses
+        // up an auto-increment value
+        let hashtags = await findHashtags(sortedNames);
+        const existingNames = new Set(hashtags.map((hashtag) => hashtag.name));
+        const missingNames = sortedNames.filter(
+            (name) => !existingNames.has(name),
+        );
+
+        if (missingNames.length > 0) {
+            // Another save can create the same hashtag in the meantime, which
+            // the unique key on the hash rejects. Ignore that and read the IDs
+            // again.
+            await transaction('hashtags')
+                .insert(missingNames.map((name) => ({ name })))
+                .onConflict()
+                .ignore();
+
+            hashtags = await findHashtags(sortedNames);
+        }
 
         await transaction('post_hashtags').insert(
             hashtags.map((hashtag) => ({
