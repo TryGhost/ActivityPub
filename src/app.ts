@@ -134,6 +134,7 @@ import { createFetchHandler } from '@/http/fetch-handler';
 import type { HostDataContextLoader } from '@/http/host-data-context-loader';
 import { createDeploymentHeadersMiddleware } from '@/http/middleware/deployment-headers';
 import { createHostDataContextMiddleware } from '@/http/middleware/host-data-context';
+import { createPubSubPushAuthMiddleware } from '@/http/middleware/pubsub-push-auth';
 import {
     createRoleMiddleware,
     GhostRole,
@@ -720,19 +721,39 @@ app.use(async (ctx, next) => {
     return next();
 });
 
-app.post('/.ghost/activitypub/pubsub/ghost/push', async (ctx) => {
-    const handler = spanWrapper(
-        container.resolve<
-            ReturnType<typeof createIncomingPubSubMessageHandler>
-        >('pubSubMessageHandler'),
-    );
-    return handler(ctx);
-});
+const pubSubPushAudience = process.env.PUBSUB_PUSH_AUDIENCE;
+const pubSubPushServiceAccount = process.env.PUBSUB_PUSH_SERVICE_ACCOUNT;
 
-app.post(
-    '/.ghost/activitypub/pubsub/fedify/push',
-    spanWrapper(createPushMessageHandler(globalQueue, globalLogging)),
-);
+if (pubSubPushAudience && pubSubPushServiceAccount) {
+    app.use(
+        '/.ghost/activitypub/pubsub/*',
+        createPubSubPushAuthMiddleware({
+            audience: pubSubPushAudience,
+            serviceAccountEmail: pubSubPushServiceAccount,
+        }),
+    );
+}
+
+// Only the queue services are configured to receive Pub/Sub pushes. Local
+// environments use the Pub/Sub emulator, which does not sign its pushes
+if (
+    (pubSubPushAudience && pubSubPushServiceAccount) ||
+    isLocalEnvironment(process.env.NODE_ENV)
+) {
+    app.post('/.ghost/activitypub/pubsub/ghost/push', async (ctx) => {
+        const handler = spanWrapper(
+            container.resolve<
+                ReturnType<typeof createIncomingPubSubMessageHandler>
+            >('pubSubMessageHandler'),
+        );
+        return handler(ctx);
+    });
+
+    app.post(
+        '/.ghost/activitypub/pubsub/fedify/push',
+        spanWrapper(createPushMessageHandler(globalQueue, globalLogging)),
+    );
+}
 
 app.use(
     cors({
