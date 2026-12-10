@@ -453,7 +453,9 @@ export class Post extends BaseEntity {
 
     /**
      * Get the normalized names of the hashtags to save for this post, or null
-     * if they have not changed since the post was loaded
+     * if there are none to save. Hashtags are set when a post is created and
+     * are not changed afterwards: remote posts are only processed once, and
+     * Ghost articles, the only posts that are updated, have no hashtags.
      */
     getChangedHashtags(): string[] | null {
         const hashtags = this.hashtagsToSave;
