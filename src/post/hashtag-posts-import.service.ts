@@ -46,11 +46,29 @@ export class HashtagPostsImportService {
      */
     private readonly pageLimit = 2;
 
+    /**
+     * Maximum number of imports started across all sites and containers in
+     * one `globalImportWindow`, so that looping over hashtags can't make
+     * the whole fleet flood the hashtag service
+     */
+    private readonly globalImportLimit = 20;
+
+    /**
+     * Length of the windows `globalImportLimit` is counted in. The windows
+     * are fixed, so up to twice the limit can run around a boundary
+     */
+    private readonly globalImportWindow = Temporal.Duration.from({
+        minutes: 10,
+    });
+
     constructor(
         private readonly hashtagServiceDomain: string | null,
         private readonly postService: PostService,
         private readonly fedifyContextFactory: FedifyContextFactory,
-        private readonly kv: Pick<KnexKvStore, 'setIfAbsent'>,
+        private readonly kv: Pick<
+            KnexKvStore,
+            'setIfAbsent' | 'increment' | 'delete'
+        >,
         private readonly logging: Logger,
         private readonly commandBus: PubSubEvents,
     ) {}
@@ -84,7 +102,7 @@ export class HashtagPostsImportService {
 
     /**
      * Import recent posts for the hashtag, unless they were imported in the
-     * last `importInterval`
+     * last `importInterval` or the server-wide `globalImportLimit` is used up
      *
      * @param hashtag Normalized hashtag name, without a leading `#`
      */
@@ -112,6 +130,18 @@ export class HashtagPostsImportService {
         });
 
         if (!claimed) {
+            return;
+        }
+
+        if (!(await this.claimGlobalImport())) {
+            // Release the claim, so that a later request can import the
+            // hashtag once the window has passed
+            await this.kv.delete(importedKey);
+            this.logging.info(
+                'Skipped importing posts for hashtag {hashtag}, the server-wide import limit is reached',
+                { hashtag },
+            );
+
             return;
         }
 
@@ -167,6 +197,26 @@ export class HashtagPostsImportService {
                 { hashtag, handle, error },
             );
         }
+    }
+
+    /**
+     * Take one of the `globalImportLimit` imports allowed in the current
+     * `globalImportWindow`. The count lives in the shared kv store, so all
+     * sites and containers draw from the same budget
+     *
+     * @returns Whether an import is allowed
+     */
+    private async claimGlobalImport(): Promise<boolean> {
+        const windowMs = this.globalImportWindow.total('milliseconds');
+        const count = await this.kv.increment(
+            [
+                'hashtag-posts-import-window',
+                String(Math.floor(Date.now() / windowMs)),
+            ],
+            { ttl: this.globalImportWindow },
+        );
+
+        return count <= this.globalImportLimit;
     }
 
     /**

@@ -310,6 +310,72 @@ describe('KnexKvStore', () => {
         expect(differenceFromOneDay).toBeLessThan(1000);
     });
 
+    it('Counts up with increment()', async () => {
+        const store = KnexKvStore.create(client, 'key_value', logger);
+
+        expect(await store.increment(['counter-basic'])).toBe(1);
+        expect(await store.increment(['counter-basic'])).toBe(2);
+        expect(await store.increment(['counter-basic'])).toBe(3);
+        expect(await store.get(['counter-basic'])).toBe(3);
+    });
+
+    it('Gives every concurrent increment() call its own count', async () => {
+        const store = KnexKvStore.create(client, 'key_value', logger);
+
+        const counts = await Promise.all(
+            Array.from({ length: 10 }, () =>
+                store.increment(['counter-concurrent']),
+            ),
+        );
+
+        expect([...counts].sort((a, b) => a - b)).toEqual([
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+        ]);
+    });
+
+    it('Sets the expiry on the first increment() and keeps it after', async () => {
+        const store = KnexKvStore.create(client, 'key_value', logger);
+        const where = { key: JSON.stringify(['counter-ttl']) };
+
+        await store.increment(['counter-ttl'], {
+            ttl: Temporal.Duration.from({ hours: 1 }),
+        });
+        const first = await client('key_value').where(where).first();
+
+        await store.increment(['counter-ttl'], {
+            ttl: Temporal.Duration.from({ days: 1 }),
+        });
+        const second = await client('key_value').where(where).first();
+
+        const differenceFromOneHour = Math.abs(
+            first.expires.getTime() - Date.now() - 1000 * 60 * 60,
+        );
+
+        expect(differenceFromOneHour).toBeLessThan(1000);
+        expect(second.expires).toEqual(first.expires);
+    });
+
+    it('Starts again at 1 with increment() once the entry has expired', async () => {
+        const store = KnexKvStore.create(client, 'key_value', logger);
+
+        await client('key_value').insert({
+            key: JSON.stringify(['counter-expired']),
+            value: JSON.stringify(7),
+            expires: new Date(Date.now() - 1000),
+        });
+
+        const count = await store.increment(['counter-expired'], {
+            ttl: Temporal.Duration.from({ hours: 1 }),
+        });
+
+        const row = await client('key_value')
+            .where({ key: JSON.stringify(['counter-expired']) })
+            .first();
+
+        expect(count).toBe(1);
+        expect(row.expires.getTime()).toBeGreaterThan(Date.now());
+    });
+
     it('Does not offer a cas() method, which would change how Fedify stores its state', () => {
         const store = KnexKvStore.create(client, 'key_value', logger);
 

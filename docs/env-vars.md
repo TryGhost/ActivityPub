@@ -35,6 +35,7 @@ This ActivityPub service uses a variety of environment variables to configure it
 - `HASHTAG_SERVICE_DOMAIN` - Domain of a global hashtag service with one account per hashtag, e.g. `tags.pub`
   - If not set or empty, the import is off and hashtag feeds only show posts that reached this server
   - If set, hashtag feeds also show recent posts from across the network, imported from the hashtag's account (e.g. `@ghost@tags.pub` for `#ghost`) at most every 15 minutes
+  - Imports are also limited server-wide to 20 per 10 minutes, across all sites and containers, so that a site looping over hashtags can't flood the hashtag service
 
 ## Database Configuration
 

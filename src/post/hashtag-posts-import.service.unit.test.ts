@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { KvKey, KvStoreSetOptions } from '@fedify/fedify';
 import {
@@ -61,32 +61,60 @@ function getBoost(index: number) {
 }
 
 /**
- * In-memory stand-in for the atomic operations of KnexKvStore. It only
- * tracks when each key expires
+ * In-memory stand-in for the atomic operations of KnexKvStore. It stores a
+ * number and an expiry per key
  */
 class FakeKvStore {
-    private readonly expiries = new Map<string, number | null>();
+    private readonly entries = new Map<
+        string,
+        { count: number; expiry: number | null }
+    >();
+
+    private getLive(key: KvKey) {
+        const entry = this.entries.get(JSON.stringify(key));
+
+        return entry && (entry.expiry === null || entry.expiry > Date.now())
+            ? entry
+            : undefined;
+    }
+
+    private getExpiry(options?: KvStoreSetOptions) {
+        return options?.ttl
+            ? Date.now() + options.ttl.total('milliseconds')
+            : null;
+    }
 
     async setIfAbsent(
         key: KvKey,
         _value: unknown,
         options?: KvStoreSetOptions,
     ) {
-        const id = JSON.stringify(key);
-        const expiry = this.expiries.get(id);
-
-        if (expiry !== undefined && (expiry === null || expiry > Date.now())) {
+        if (this.getLive(key)) {
             return false;
         }
 
-        this.expiries.set(
-            id,
-            options?.ttl
-                ? Date.now() + options.ttl.total('milliseconds')
-                : null,
-        );
+        this.entries.set(JSON.stringify(key), {
+            count: 0,
+            expiry: this.getExpiry(options),
+        });
 
         return true;
+    }
+
+    async increment(key: KvKey, options?: KvStoreSetOptions) {
+        const entry = this.getLive(key) ?? {
+            count: 0,
+            expiry: this.getExpiry(options),
+        };
+
+        entry.count++;
+        this.entries.set(JSON.stringify(key), entry);
+
+        return entry.count;
+    }
+
+    async delete(key: KvKey) {
+        this.entries.delete(JSON.stringify(key));
     }
 }
 
@@ -410,6 +438,58 @@ describe('HashtagPostsImportService', () => {
             ]);
 
             expect(lookupObject).toHaveBeenCalledTimes(1);
+        });
+
+        describe('server-wide limit', () => {
+            const windowMs = 10 * 60 * 1000;
+
+            beforeEach(() => {
+                vi.useFakeTimers();
+                // Start of a 10 minute window
+                vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+                vi.mocked(lookupObject).mockResolvedValue(
+                    getHashtagAccount([getBoost(1)]),
+                );
+            });
+
+            afterEach(() => {
+                vi.useRealTimers();
+            });
+
+            it('should import at most 20 hashtags in 10 minutes, across service instances', async () => {
+                for (let index = 0; index < 25; index++) {
+                    await getService('tags.pub').import(`tag${index}`);
+                }
+
+                expect(lookupObject).toHaveBeenCalledTimes(20);
+            });
+
+            it('should import a skipped hashtag once the next window starts', async () => {
+                for (let index = 0; index < 20; index++) {
+                    await getService('tags.pub').import(`tag${index}`);
+                }
+
+                await getService('tags.pub').import('skipped');
+
+                expect(lookupObject).toHaveBeenCalledTimes(20);
+
+                vi.advanceTimersByTime(windowMs);
+                await getService('tags.pub').import('skipped');
+
+                expect(lookupObject).toHaveBeenCalledTimes(21);
+            });
+
+            it('should not use up the limit for a hashtag imported recently', async () => {
+                for (let index = 0; index < 19; index++) {
+                    await getService('tags.pub').import(`tag${index}`);
+                }
+
+                // Within the 15 minutes of the first import
+                await getService('tags.pub').import('tag0');
+                await getService('tags.pub').import('last');
+
+                expect(lookupObject).toHaveBeenCalledTimes(20);
+            });
         });
 
         it('should not import a hashtag the service would fold into another', async () => {

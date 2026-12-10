@@ -173,6 +173,51 @@ export class KnexKvStore implements KvStore {
         return true;
     }
 
+    /**
+     * Add one to the number stored at the key, in one atomic step, and
+     * return the new number. A missing or expired entry starts again at 1
+     * and gets the expiry from `options`; the expiry of a live entry is
+     * kept. Not part of Fedify's `KvStore`, see `setIfAbsent`.
+     */
+    async increment(key: KvKey, options?: KvStoreSetOptions): Promise<number> {
+        this.logging.debug(
+            `KnexKvStore: Increment key ${key}`,
+            getKeyInfo(key),
+        );
+        const keyString = this.keyToString(key);
+        const now = new Date();
+        const expires = options?.ttl
+            ? new Date(now.getTime() + options.ttl.total('milliseconds'))
+            : null;
+
+        // The upsert locks the row until the transaction ends, so the read
+        // that follows sees this call's count and no other
+        return await this.knex.transaction(async (transaction) => {
+            await transaction.raw(
+                `INSERT INTO ?? (\`key\`, \`value\`, \`expires\`)
+                VALUES (?, CAST(1 AS JSON), ?)
+                ON DUPLICATE KEY UPDATE
+                    \`value\` = IF(
+                        \`expires\` IS NOT NULL AND \`expires\` <= ?,
+                        CAST(1 AS JSON),
+                        CAST(CAST(\`value\` AS UNSIGNED) + 1 AS JSON)
+                    ),
+                    \`expires\` = IF(
+                        \`expires\` IS NOT NULL AND \`expires\` <= ?,
+                        ?,
+                        \`expires\`
+                    )`,
+                [this.table, keyString, expires, now, now, expires],
+            );
+
+            const row = await transaction(this.table)
+                .where({ key: keyString })
+                .first('value');
+
+            return Number(row.value);
+        });
+    }
+
     // Required by KvStore in Fedify v2 but unused for our config: the only
     // runtime caller in v2.2.5 is FedifySpanExporter (@fedify/fedify/otel),
     // which we do not import.
