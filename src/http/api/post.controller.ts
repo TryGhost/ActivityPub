@@ -79,6 +79,7 @@ export class PostController {
         private readonly accountService: AccountService,
         private readonly postRepository: KnexPostRepository,
         private readonly fedify: Federation<ContextData>,
+        private readonly hashtagPageDomain: string | null,
     ) {}
 
     /**
@@ -498,7 +499,10 @@ export class PostController {
             summary: null,
             published: Temporal.Now.instant(),
             contexts: [conversation],
-            tags: [...mentions, ...getHashtagsForPost(newReply)],
+            tags: [
+                ...mentions,
+                ...getHashtagsForPost(newReply, this.hashtagPageDomain),
+            ],
             to: to,
             ccs: cc,
         });

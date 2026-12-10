@@ -30,6 +30,7 @@ export class FediverseBridge {
         private readonly fedifyContextFactory: FedifyContextFactory,
         private readonly accountService: AccountService,
         private readonly postRepository: KnexPostRepository,
+        private readonly hashtagPageDomain: string | null,
     ) {}
 
     async init() {
@@ -106,7 +107,11 @@ export class FediverseBridge {
         const ctx = this.fedifyContextFactory.getFedifyContext();
 
         const { createActivity, fedifyObject } =
-            await buildCreateActivityAndObjectFromPost(post, ctx);
+            await buildCreateActivityAndObjectFromPost(
+                post,
+                ctx,
+                this.hashtagPageDomain,
+            );
 
         await ctx.data.globaldb.set(
             [createActivity.id!.href],
@@ -160,7 +165,11 @@ export class FediverseBridge {
         const ctx = this.fedifyContextFactory.getFedifyContext();
 
         const { updateActivity, fedifyObject } =
-            await buildUpdateActivityAndObjectFromPost(post, ctx);
+            await buildUpdateActivityAndObjectFromPost(
+                post,
+                ctx,
+                this.hashtagPageDomain,
+            );
 
         await ctx.data.globaldb.set(
             [updateActivity.id!.href],

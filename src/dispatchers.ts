@@ -1156,6 +1156,7 @@ export function followingFirstCursor() {
 export function createOutboxDispatcher(
     postService: PostService,
     hostDataContextLoader: HostDataContextLoader,
+    hashtagPageDomain: string | null,
 ) {
     return async function outboxDispatcher(
         ctx: FedifyRequestContext,
@@ -1204,6 +1205,7 @@ export function createOutboxDispatcher(
                         await buildCreateActivityAndObjectFromPost(
                             item.post,
                             ctx,
+                            hashtagPageDomain,
                             item.inReplyTo,
                         );
                     return createActivity;

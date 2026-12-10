@@ -7,6 +7,7 @@ import type { AccountService } from '@/account/account.service';
 import type { AppContext, ContextData } from '@/app';
 import { error, ok } from '@/core/result';
 import { PostController } from '@/http/api/post.controller';
+import { TAGS_PUB_DOMAIN } from '@/post/hashtag';
 import {
     Audience,
     Post,
@@ -121,6 +122,7 @@ describe('Post API', () => {
             accountService,
             postRepository,
             fedify,
+            TAGS_PUB_DOMAIN,
         );
     });
 
