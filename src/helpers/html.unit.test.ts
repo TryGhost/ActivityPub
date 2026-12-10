@@ -2,9 +2,34 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import doSanitizeHtml from 'sanitize-html';
 
-import { normalizePlainText, sanitizeHtmlForStorage } from '@/helpers/html';
+import {
+    canonicalScriptSrc,
+    normalizePlainText,
+    sanitizeHtmlForStorage,
+} from '@/helpers/html';
 
 vi.mock('sanitize-html');
+
+describe('canonicalScriptSrc', () => {
+    const allowedHosts = ['embeds.test'];
+
+    it('matches the canonical hostname and returns the canonical URL', () => {
+        expect(
+            canonicalScriptSrc('https://EMBEDS.test:443/widget', allowedHosts),
+        ).toBe('https://embeds.test/widget');
+    });
+
+    it.each([
+        'https://other.test/widget',
+        'https://media.embeds.test/widget',
+        'http://embeds.test/widget',
+        'https://embeds.test:8443/widget',
+        '/widget',
+        undefined,
+    ])('rejects sources outside the host policy: %s', (src) => {
+        expect(canonicalScriptSrc(src, allowedHosts)).toBeUndefined();
+    });
+});
 
 describe('sanitizeHtmlForStorage', () => {
     beforeEach(() => {
@@ -45,13 +70,11 @@ describe('sanitizeHtmlForStorage', () => {
             '<script src="https://platform.twitter.com/widgets.js"></script>',
             '<script src="https://platform.x.com/widgets.js"></script>',
             '<p>Hello, world!</p>',
-        ].join('');
+        ];
 
-        const result = realSanitizeHtml(content);
+        const result = realSanitizeHtml(content.join(''));
 
-        expect(result).toEqual(
-            '<script></script><script src="https://platform.twitter.com/widgets.js"></script><script src="https://platform.x.com/widgets.js"></script><p>Hello, world!</p>',
-        );
+        expect(result).toEqual(content.slice(1).join(''));
 
         // Restore the mock for subsequent tests
         vi.doMock('sanitize-html');
