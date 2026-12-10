@@ -104,10 +104,10 @@ export function getHashtagPageUrl(name: string): URL | null {
 }
 
 /**
- * Get the handle of the account that shares a hashtag's posts on a hashtag
+ * Get the handle of the account that boosts a hashtag's posts on a hashtag
  * service like tags.pub, which has one account per hashtag (`@foo@tags.pub`
- * for `#foo`). Following that account brings the hashtag's posts from across
- * the network into the follower's feed.
+ * for `#foo`). The import reads that account's outbox to find the posts from
+ * across the network.
  *
  * tags.pub folds hashtags into ASCII letters and digits (`#Café_Culture`
  * becomes `@cafeculture@tags.pub`), so a hashtag with other characters gets
