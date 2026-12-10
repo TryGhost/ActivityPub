@@ -15,7 +15,7 @@ import {
     type Result,
 } from '@/core/result';
 import { isLocalEnvironment } from '@/helpers/environment';
-import { fetchPublic } from '@/helpers/public-fetch';
+import { fetchPublic, ResponseTooLargeError } from '@/helpers/public-fetch';
 
 export enum GhostRole {
     Anonymous = 'Anonymous',
@@ -141,10 +141,15 @@ async function fetchKeySet(
         });
 
         return keySet;
-    } catch (_err) {
-        if (retries === 0) {
+    } catch (err) {
+        if (
+            retries === 0 ||
+            err instanceof ResponseTooLargeError ||
+            (err instanceof Error && err.name === 'TimeoutError')
+        ) {
             return null;
         }
+
         await sleep(100);
         return fetchKeySet(
             jwksURL,

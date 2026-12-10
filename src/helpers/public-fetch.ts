@@ -4,6 +4,20 @@ import { allowPrivateAddress } from '@/helpers/environment';
 
 export const MAX_REDIRECTS = 5;
 
+/** Counted after the body is decompressed */
+export const MAX_RESPONSE_SIZE = 1024 * 1024;
+
+/** Covers every redirect and reading the body */
+export const TIMEOUT_MS = 10_000;
+
+export class ResponseTooLargeError extends Error {
+    constructor(url: URL) {
+        super(`Response from ${url.href} exceeds ${MAX_RESPONSE_SIZE} bytes`);
+
+        this.name = 'ResponseTooLargeError';
+    }
+}
+
 export type PublicFetchOptions = {
     /** Refuse any hop that is not HTTPS */
     httpsOnly?: boolean;
@@ -34,19 +48,24 @@ export async function fetchPublic(
 
     let url = new URL(request.url);
 
+    const signal = AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(TIMEOUT_MS),
+    ]);
+
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-        url = await prepareHop(url, options);
+        url = await prepareHop(url, signal, options);
 
         const response = await fetch(url, {
             headers: request.headers,
-            signal: request.signal,
+            signal,
             redirect: 'manual',
         });
 
         const location = response.headers.get('location');
 
         if (response.status < 300 || response.status >= 400 || !location) {
-            return response;
+            return limitBodySize(response, url);
         }
 
         url = new URL(location, url);
@@ -55,8 +74,64 @@ export async function fetchPublic(
     throw new Error(`Too many redirects fetching ${request.url}`);
 }
 
+function limitBodySize(response: Response, url: URL): Response {
+    if (!response.body) {
+        return response;
+    }
+
+    let size = 0;
+
+    const body = response.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, controller) {
+                size += chunk.byteLength;
+
+                if (size > MAX_RESPONSE_SIZE) {
+                    controller.error(new ResponseTooLargeError(url));
+
+                    return;
+                }
+
+                controller.enqueue(chunk);
+            },
+        }),
+    );
+
+    return new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+    });
+}
+
+/**
+ * The DNS lookup behind `validatePublicUrl` can't be cancelled, so this stops
+ * waiting for it instead
+ */
+async function validatePublicUrlUntilAborted(url: URL, signal: AbortSignal) {
+    signal.throwIfAborted();
+
+    const validation = validatePublicUrl(url.href);
+    validation.catch(() => {});
+
+    let onAbort = () => {};
+
+    const aborted = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(signal.reason);
+    });
+
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    try {
+        await Promise.race([validation, aborted]);
+    } finally {
+        signal.removeEventListener('abort', onAbort);
+    }
+}
+
 async function prepareHop(
     url: URL,
+    signal: AbortSignal,
     { httpsOnly = false, searchParams = {} }: PublicFetchOptions,
 ): Promise<URL> {
     if (httpsOnly && url.protocol !== 'https:') {
@@ -64,7 +139,7 @@ async function prepareHop(
     }
 
     if (!allowPrivateAddress()) {
-        await validatePublicUrl(url.href);
+        await validatePublicUrlUntilAborted(url, signal);
     }
 
     const prepared = new URL(url);
