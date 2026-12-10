@@ -15,7 +15,7 @@ To support [Docker secrets](https://docs.docker.com/compose/how-tos/use-secrets/
 - `activitypub` image: `MYSQL_USER`, `MYSQL_PASSWORD`, `SENTRY_DSN`, `REDIS_TLS_CERT`
 - `activitypub-migrations` image: `MYSQL_DB`, `DB_USER`, `DB_PASS`
 
-Trailing newlines in the file are ignored. The container fails to start if `VAR_FILE` is set while `VAR` also has a non-empty value, or if the file can't be read. An empty `VAR` is ignored.
+Trailing newlines in the file are ignored. The container fails to start if both `VAR` and `VAR_FILE` have non-empty values, or if the file can't be read. Either one set to an empty value is ignored.
 
 ```yaml
 services:
