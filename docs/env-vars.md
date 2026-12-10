@@ -8,6 +8,38 @@ This ActivityPub service uses a variety of environment variables to configure it
     ^ = Conditionally required
 </p>
 
+## Loading Secrets from Files
+
+To support [Docker secrets](https://docs.docker.com/compose/how-tos/use-secrets/), these variables can instead be set with a `_FILE` suffix, naming a file the value is read from (e.g. `MYSQL_PASSWORD_FILE=/run/secrets/mysql_password`):
+
+- `activitypub` image: `MYSQL_USER`, `MYSQL_PASSWORD`, `SENTRY_DSN`, `REDIS_TLS_CERT`
+- `activitypub-migrations` image: `MYSQL_DB`, `DB_USER`, `DB_PASS`
+
+Trailing newlines in the file are ignored. The container fails to start if both `VAR` and `VAR_FILE` are set, or if the file can't be read.
+
+```yaml
+services:
+  activitypub:
+    image: ghcr.io/tryghost/activitypub
+    environment:
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_password
+    secrets:
+      - mysql_password
+
+  activitypub-migrations:
+    image: ghcr.io/tryghost/activitypub-migrations
+    environment:
+      MYSQL_DB_FILE: /run/secrets/mysql_dsn
+    secrets:
+      - mysql_dsn
+
+secrets:
+  mysql_password:
+    file: ./secrets/mysql_password.txt
+  mysql_dsn:
+    file: ./secrets/mysql_dsn.txt
+```
+
 ## Service Configuration
 
 - `NODE_ENV`* - The Node environment the service will run in (`development`, `testing`, `production`)
