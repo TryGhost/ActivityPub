@@ -92,7 +92,6 @@ import { ModerationService } from '@/moderation/moderation.service';
 import { GCloudPubSubPushMessageQueue } from '@/mq/gcloud-pubsub-push/mq';
 import { NotificationService } from '@/notification/notification.service';
 import { NotificationEventService } from '@/notification/notification-event.service';
-import { TAGS_PUB_DOMAIN } from '@/post/hashtag';
 import { HashtagPostsImportService } from '@/post/hashtag-posts-import.service';
 import { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostService } from '@/post/post.service';
@@ -396,12 +395,10 @@ export function registerDependencies(
         'postInteractionCountsService',
         asClass(PostInteractionCountsService).singleton(),
     );
-    // Unset means tags.pub, an empty value turns the import off
+    // Opt-in: unset or empty leaves the import off
     container.register(
         'hashtagServiceDomain',
-        asValue(
-            (process.env.HASHTAG_SERVICE_DOMAIN ?? TAGS_PUB_DOMAIN) || null,
-        ),
+        asValue(process.env.HASHTAG_SERVICE_DOMAIN || null),
     );
     container.register(
         'hashtagPostsImportService',

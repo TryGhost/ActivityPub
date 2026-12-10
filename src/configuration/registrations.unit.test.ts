@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Logger } from '@logtape/logtape';
+import { createContainer } from 'awilix';
+import type { Knex } from 'knex';
 
 const clusterConstructor = vi.fn();
 const redisConstructor = vi.fn();
@@ -20,7 +22,7 @@ vi.mock('ioredis', () => {
     return { default: Redis, Cluster };
 });
 
-import { createRedisConnection } from './registrations';
+import { createRedisConnection, registerDependencies } from './registrations';
 
 describe('createRedisConnection', () => {
     const logging = {
@@ -119,5 +121,39 @@ describe('createRedisConnection', () => {
 
         const options = redisConstructor.mock.calls[0][0];
         expect(options.tls).toEqual({ ca: 'a-cert' });
+    });
+});
+
+describe('hashtagServiceDomain', () => {
+    const originalEnv = { ...process.env };
+
+    afterEach(() => {
+        process.env = { ...originalEnv };
+    });
+
+    function resolveHashtagServiceDomain() {
+        const container = createContainer();
+
+        registerDependencies(container, { knex: {} as Knex });
+
+        return container.resolve('hashtagServiceDomain');
+    }
+
+    it('is off when HASHTAG_SERVICE_DOMAIN is unset', () => {
+        delete process.env.HASHTAG_SERVICE_DOMAIN;
+
+        expect(resolveHashtagServiceDomain()).toBeNull();
+    });
+
+    it('is off when HASHTAG_SERVICE_DOMAIN is empty', () => {
+        process.env.HASHTAG_SERVICE_DOMAIN = '';
+
+        expect(resolveHashtagServiceDomain()).toBeNull();
+    });
+
+    it('is the configured domain when HASHTAG_SERVICE_DOMAIN is set', () => {
+        process.env.HASHTAG_SERVICE_DOMAIN = 'tags.pub';
+
+        expect(resolveHashtagServiceDomain()).toBe('tags.pub');
     });
 });
