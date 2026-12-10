@@ -285,6 +285,77 @@ describe('Feed API', () => {
         });
     });
 
+    describe('feed pagination parameters', () => {
+        const withQuery = (query: Record<string, string>) =>
+            ({
+                ...ctx,
+                req: {
+                    ...ctx.req,
+                    param: () => 'ghost',
+                    query: (key: string) => query[key] ?? null,
+                },
+            }) as unknown as AppContext;
+
+        it.each([
+            ['not a number', { limit: 'abc' }],
+            ['zero', { limit: '0' }],
+            ['negative', { limit: '-5' }],
+            ['fractional', { limit: '1.5' }],
+            ['over the maximum', { limit: '101' }],
+        ])('should return a 400 when the limit is %s', async (_, query) => {
+            feedService.getFeedData = vi.fn();
+            feedService.getHashtagFeedData = vi.fn();
+
+            const hashtagResponse = await feedController.getHashtagFeed(
+                withQuery(query),
+            );
+            const readerResponse = await feedController.getReaderFeed(
+                withQuery(query),
+            );
+
+            expect(hashtagResponse.status).toBe(400);
+            expect(readerResponse.status).toBe(400);
+            expect(feedService.getHashtagFeedData).not.toHaveBeenCalled();
+            expect(feedService.getFeedData).not.toHaveBeenCalled();
+        });
+
+        it('should return a 400 when the cursor cannot be decoded', async () => {
+            feedService.getFeedData = vi.fn();
+            feedService.getHashtagFeedData = vi.fn();
+
+            const hashtagResponse = await feedController.getHashtagFeed(
+                withQuery({ next: '100%' }),
+            );
+            const readerResponse = await feedController.getReaderFeed(
+                withQuery({ next: '100%' }),
+            );
+
+            expect(hashtagResponse.status).toBe(400);
+            expect(readerResponse.status).toBe(400);
+            expect(feedService.getHashtagFeedData).not.toHaveBeenCalled();
+            expect(feedService.getFeedData).not.toHaveBeenCalled();
+        });
+
+        it('should decode the cursor', async () => {
+            feedService.getHashtagFeedData = vi.fn().mockResolvedValue({
+                results: [],
+                nextCursor: null,
+            });
+
+            const response = await feedController.getHashtagFeed(
+                withQuery({ next: '2024-01-01T10%3A00%3A00.000Z_5' }),
+            );
+
+            expect(response.status).toBe(200);
+            expect(feedService.getHashtagFeedData).toHaveBeenCalledWith(
+                'ghost',
+                account.id,
+                20,
+                '2024-01-01T10:00:00.000Z_5',
+            );
+        });
+    });
+
     describe('retrieving a hashtag feed', () => {
         const withHashtagParam = (hashtag: string) =>
             ({
