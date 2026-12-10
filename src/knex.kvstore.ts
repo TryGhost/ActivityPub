@@ -39,6 +39,13 @@ export class KnexKvStore implements KvStore {
         return JSON.stringify(key);
     }
 
+    private serializeValue(value: unknown): string {
+        // get() unwraps booleans stored this way
+        return JSON.stringify(
+            typeof value === 'boolean' ? { '@@BOOLEAN@@': value } : value,
+        );
+    }
+
     async get(key: KvKey) {
         const keyInfo = getKeyInfo(key);
         this.logging.debug(`KnexKvStore: Get key ${key}`, keyInfo);
@@ -78,18 +85,11 @@ export class KnexKvStore implements KvStore {
 
     async set(key: KvKey, value: unknown, options?: KvStoreSetOptions) {
         this.logging.debug(`KnexKvStore: Set key ${key}`, getKeyInfo(key));
-        let valueToStore = value;
-
-        if (typeof valueToStore === 'boolean') {
-            valueToStore = {
-                '@@BOOLEAN@@': valueToStore,
-            };
-        }
         const query = {
             key: this.keyToString(key),
         };
         const values = {
-            value: JSON.stringify(valueToStore),
+            value: this.serializeValue(value),
             expires: options?.ttl
                 ? new Date(Date.now() + options.ttl.total('milliseconds'))
                 : null,
@@ -122,6 +122,55 @@ export class KnexKvStore implements KvStore {
                 key: this.keyToString(key),
             })
             .del();
+    }
+
+    /**
+     * Set the key only if it is absent, in one atomic step, so that of many
+     * concurrent callers exactly one wins. An expired entry counts as absent.
+     * This is not part of Fedify's `KvStore`: Fedify reads a store with a
+     * `cas` method as a hint to change how it stores its own state.
+     *
+     * @returns Whether the value was set
+     */
+    async setIfAbsent(
+        key: KvKey,
+        value: unknown,
+        options?: KvStoreSetOptions,
+    ): Promise<boolean> {
+        this.logging.debug(
+            `KnexKvStore: Set key if absent ${key}`,
+            getKeyInfo(key),
+        );
+        const keyString = this.keyToString(key);
+
+        // Only delete if still expired, so a concurrent claim that
+        // refreshed the row is left alone
+        await this.knex(this.table)
+            .where({ key: keyString })
+            .where('expires', '<=', new Date())
+            .del();
+
+        try {
+            await this.knex(this.table).insert({
+                key: keyString,
+                value: this.serializeValue(value),
+                expires: options?.ttl
+                    ? new Date(Date.now() + options.ttl.total('milliseconds'))
+                    : null,
+            });
+        } catch (error) {
+            if (
+                error instanceof Error &&
+                'code' in error &&
+                error.code === 'ER_DUP_ENTRY'
+            ) {
+                return false;
+            }
+
+            throw error;
+        }
+
+        return true;
     }
 
     // Required by KvStore in Fedify v2 but unused for our config: the only

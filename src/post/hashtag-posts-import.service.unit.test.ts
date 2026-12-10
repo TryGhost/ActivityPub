@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MemoryKvStore } from '@fedify/fedify';
+import type { KvKey, KvStoreSetOptions } from '@fedify/fedify';
 import {
     Announce,
     Like,
@@ -60,10 +60,40 @@ function getBoost(index: number) {
     });
 }
 
+/**
+ * In-memory stand-in for the atomic operations of KnexKvStore. It only
+ * tracks when each key expires
+ */
+class FakeKvStore {
+    private readonly expiries = new Map<string, number | null>();
+
+    async setIfAbsent(
+        key: KvKey,
+        _value: unknown,
+        options?: KvStoreSetOptions,
+    ) {
+        const id = JSON.stringify(key);
+        const expiry = this.expiries.get(id);
+
+        if (expiry !== undefined && (expiry === null || expiry > Date.now())) {
+            return false;
+        }
+
+        this.expiries.set(
+            id,
+            options?.ttl
+                ? Date.now() + options.ttl.total('milliseconds')
+                : null,
+        );
+
+        return true;
+    }
+}
+
 describe('HashtagPostsImportService', () => {
     let postService: PostService;
     let fedifyContextFactory: FedifyContextFactory;
-    let kv: MemoryKvStore;
+    let kv: FakeKvStore;
     let logging: Logger;
     let commandBus: PubSubEvents;
 
@@ -88,7 +118,7 @@ describe('HashtagPostsImportService', () => {
             getFedifyContext: () => ({ documentLoader: vi.fn() }),
         } as unknown as FedifyContextFactory;
 
-        kv = new MemoryKvStore();
+        kv = new FakeKvStore();
 
         logging = {
             info: vi.fn(),
@@ -365,6 +395,21 @@ describe('HashtagPostsImportService', () => {
             await service.import('fediverse');
 
             expect(lookupObject).toHaveBeenCalledTimes(2);
+        });
+
+        it('should import a hashtag once when requests arrive at the same time', async () => {
+            vi.mocked(lookupObject).mockResolvedValue(
+                getHashtagAccount([getBoost(1)]),
+            );
+            const service = getService('tags.pub');
+
+            await Promise.all([
+                service.import('ghost'),
+                service.import('ghost'),
+                service.import('ghost'),
+            ]);
+
+            expect(lookupObject).toHaveBeenCalledTimes(1);
         });
 
         it('should not import a hashtag the service would fold into another', async () => {

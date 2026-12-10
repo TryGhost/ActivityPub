@@ -248,4 +248,71 @@ describe('KnexKvStore', () => {
 
         expect(survivor).toBeDefined();
     });
+
+    it('Lets exactly one of many concurrent setIfAbsent() calls claim a key', async () => {
+        const store = KnexKvStore.create(client, 'key_value', logger);
+
+        const results = await Promise.all(
+            Array.from({ length: 10 }, () =>
+                store.setIfAbsent(['claim-concurrent'], true),
+            ),
+        );
+
+        expect(results.filter(Boolean)).toHaveLength(1);
+        expect(await store.get(['claim-concurrent'])).toBe(true);
+    });
+
+    it('Does not overwrite a live key with setIfAbsent()', async () => {
+        const store = KnexKvStore.create(client, 'key_value', logger);
+
+        await store.set(['claim-taken'], 'first', {
+            ttl: Temporal.Duration.from({ hours: 1 }),
+        });
+
+        const claimed = await store.setIfAbsent(['claim-taken'], 'second');
+
+        expect(claimed).toBe(false);
+        expect(await store.get(['claim-taken'])).toBe('first');
+    });
+
+    it('Overwrites an expired key with setIfAbsent()', async () => {
+        const store = KnexKvStore.create(client, 'key_value', logger);
+
+        await client('key_value').insert({
+            key: JSON.stringify(['claim-expired']),
+            value: JSON.stringify('stale'),
+            expires: new Date(Date.now() - 1000),
+        });
+
+        const claimed = await store.setIfAbsent(['claim-expired'], 'fresh', {
+            ttl: Temporal.Duration.from({ hours: 1 }),
+        });
+
+        expect(claimed).toBe(true);
+        expect(await store.get(['claim-expired'])).toBe('fresh');
+    });
+
+    it('Sets the expiry of a key claimed with setIfAbsent()', async () => {
+        const store = KnexKvStore.create(client, 'key_value', logger);
+
+        await store.setIfAbsent(['claim-ttl'], true, {
+            ttl: Temporal.Duration.from({ days: 1 }),
+        });
+
+        const row = await client('key_value')
+            .where({ key: JSON.stringify(['claim-ttl']) })
+            .first();
+
+        const differenceFromOneDay = Math.abs(
+            row.expires.getTime() - Date.now() - 1000 * 60 * 60 * 24,
+        );
+
+        expect(differenceFromOneDay).toBeLessThan(1000);
+    });
+
+    it('Does not offer a cas() method, which would change how Fedify stores its state', () => {
+        const store = KnexKvStore.create(client, 'key_value', logger);
+
+        expect('cas' in store).toBe(false);
+    });
 });

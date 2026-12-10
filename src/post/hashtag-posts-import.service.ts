@@ -1,4 +1,4 @@
-import type { KvKey, KvStore } from '@fedify/fedify';
+import type { KvKey } from '@fedify/fedify';
 import {
     type Actor,
     Announce,
@@ -13,6 +13,7 @@ import type { Logger } from '@logtape/logtape';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { getError, isError } from '@/core/result';
 import type { PubSubEvents } from '@/events/pubsub';
+import type { KnexKvStore } from '@/knex.kvstore';
 import { getHashtagServiceHandle } from '@/post/hashtag';
 import { HashtagPostsImportRequestedEvent } from '@/post/hashtag-posts-import-requested.event';
 import type { PostService } from '@/post/post.service';
@@ -49,7 +50,7 @@ export class HashtagPostsImportService {
         private readonly hashtagServiceDomain: string | null,
         private readonly postService: PostService,
         private readonly fedifyContextFactory: FedifyContextFactory,
-        private readonly kv: KvStore,
+        private readonly kv: Pick<KnexKvStore, 'setIfAbsent'>,
         private readonly logging: Logger,
         private readonly commandBus: PubSubEvents,
     ) {}
@@ -103,13 +104,16 @@ export class HashtagPostsImportService {
 
         const importedKey: KvKey = ['hashtag-posts-imported', hashtag];
 
-        if ((await this.kv.get(importedKey)) !== undefined) {
+        // Claim the import before it runs, so that requests made meanwhile
+        // don't import the same posts again. Setting the key only if it is
+        // absent is atomic, so exactly one of concurrent requests wins
+        const claimed = await this.kv.setIfAbsent(importedKey, true, {
+            ttl: this.importInterval,
+        });
+
+        if (!claimed) {
             return;
         }
-
-        // Claim the import before it runs, so that requests made meanwhile
-        // don't import the same posts again
-        await this.kv.set(importedKey, true, { ttl: this.importInterval });
 
         const { documentLoader } = this.fedifyContextFactory.getFedifyContext();
 
