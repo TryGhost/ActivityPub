@@ -19,9 +19,9 @@ export function createPubSubPushAuthMiddleware(
 ) {
     async function findTokenProblem(
         authorization: string | undefined,
-    ): Promise<string | null> {
+    ): Promise<{ status: 401 | 403; problem: string } | null> {
         if (!authorization?.startsWith('Bearer ')) {
-            return 'missing bearer token';
+            return { status: 401, problem: 'missing bearer token' };
         }
 
         let ticket: LoginTicket;
@@ -34,39 +34,38 @@ export function createPubSubPushAuthMiddleware(
             });
         } catch {
             // The library's error messages can include the token itself
-            return 'invalid token';
+            return { status: 401, problem: 'invalid token' };
         }
 
         const payload = ticket.getPayload();
 
         if (payload?.email !== config.serviceAccountEmail) {
-            return `token for another account: ${payload?.email ?? 'no email'}`;
+            return {
+                status: 403,
+                problem: `token for another account: ${payload?.email ?? 'no email'}`,
+            };
         }
 
         if (payload.email_verified !== true) {
-            return 'token email not verified';
+            return { status: 403, problem: 'token email not verified' };
         }
 
         return null;
     }
 
-    let loggedFirstPass = false;
-
     return async function pubSubPushAuthMiddleware(
         ctx: HonoContext,
         next: Next,
     ) {
-        const problem = await findTokenProblem(ctx.req.header('authorization'));
+        const failure = await findTokenProblem(ctx.req.header('authorization'));
 
-        // Failed checks are only logged until the check is confirmed on real pushes
-        if (problem) {
+        if (failure) {
             ctx.get('logger').warn(
                 'Pub/Sub push failed the token check: {problem}',
-                { problem },
+                { problem: failure.problem },
             );
-        } else if (!loggedFirstPass) {
-            loggedFirstPass = true;
-            ctx.get('logger').info('Pub/Sub push passed the token check');
+
+            return new Response(null, { status: failure.status });
         }
 
         return next();
