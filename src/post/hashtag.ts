@@ -10,10 +10,16 @@
 import anyAscii from 'any-ascii';
 
 /**
- * Maximum length of a hashtag name, in code points. Matches the size of the
- * `hashtags.name` column.
+ * Maximum length of a hashtag name, in code points. Fits in the
+ * `hashtags.name` column, which holds 100 characters.
  */
-const MAX_HASHTAG_LENGTH = 255;
+const MAX_HASHTAG_LENGTH = 100;
+
+/**
+ * Maximum number of distinct hashtags kept for a post. Remote servers can
+ * send any number of tags, and a handful is enough to list a post.
+ */
+export const MAX_HASHTAGS_PER_POST = 30;
 
 const HASHTAG_NAME_REGEX = /^[\p{L}\p{M}\p{N}_]+$/u;
 const HASHTAG_LETTER_REGEX = /\p{L}/u;

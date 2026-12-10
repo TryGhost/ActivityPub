@@ -8,7 +8,7 @@ import { error, ok, type Result } from '@/core/result';
 import { parseURL } from '@/core/url';
 import { normalizePlainText, sanitizeHtml } from '@/helpers/html';
 import { ContentPreparer, type PrepareContentOptions } from '@/post/content';
-import { normalizeHashtags } from '@/post/hashtag';
+import { MAX_HASHTAGS_PER_POST, normalizeHashtags } from '@/post/hashtag';
 
 /** @see PostSummary.parse to get a branded PostSummary */
 export type PostSummary = string & { readonly __brand: unique symbol };
@@ -182,7 +182,10 @@ export function getPublishedHashtags(
     post: Pick<Post, 'type' | 'content'>,
 ): string[] {
     if (post.type === PostType.Note && post.content) {
-        return ContentPreparer.findHashtagsInText(post.content);
+        return ContentPreparer.findHashtagsInText(post.content).slice(
+            0,
+            MAX_HASHTAGS_PER_POST,
+        );
     }
 
     return [];

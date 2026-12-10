@@ -29,6 +29,7 @@ import {
 } from '@/lookup-helpers';
 import type { ModerationService } from '@/moderation/moderation.service';
 import { ContentPreparer } from '@/post/content';
+import { MAX_HASHTAGS_PER_POST, normalizeHashtag } from '@/post/hashtag';
 import {
     classifySummary,
     type ImageAttachment,
@@ -121,23 +122,33 @@ export class PostService {
     }
 
     /**
-     * Get the mentions and hashtags from the object's `tag` property
+     * Get the mentions and hashtags from the object's `tag` property. Hashtags
+     * are returned normalized and without duplicates, up to
+     * `MAX_HASHTAGS_PER_POST`.
      */
     private async getTags(object: Note | Article): Promise<{
         mentionTags: { href: URL; name: string }[];
         hashtags: string[];
     }> {
         const mentionTags: { href: URL; name: string }[] = [];
-        const hashtags: string[] = [];
+        const hashtags = new Set<string>();
         for await (const tag of object.getTags()) {
             if (tag instanceof FedifyMention && tag.href && tag.name) {
                 mentionTags.push({ href: tag.href, name: tag.name.toString() });
-            } else if (tag instanceof Hashtag && tag.name) {
-                hashtags.push(tag.name.toString());
+            } else if (
+                tag instanceof Hashtag &&
+                tag.name &&
+                hashtags.size < MAX_HASHTAGS_PER_POST
+            ) {
+                const hashtag = normalizeHashtag(tag.name.toString());
+
+                if (hashtag !== null) {
+                    hashtags.add(hashtag);
+                }
             }
         }
 
-        return { mentionTags, hashtags };
+        return { mentionTags, hashtags: [...hashtags] };
     }
 
     private async getMentionedAccounts(

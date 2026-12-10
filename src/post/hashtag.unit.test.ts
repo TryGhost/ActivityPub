@@ -30,11 +30,11 @@ describe('normalizeHashtag', () => {
         expect(normalizeHashtag('#_')).toBeNull();
         expect(normalizeHashtag('#two words')).toBeNull();
         expect(normalizeHashtag('#with-dash')).toBeNull();
-        expect(normalizeHashtag(`#${'a'.repeat(256)}`)).toBeNull();
+        expect(normalizeHashtag(`#${'a'.repeat(101)}`)).toBeNull();
     });
 
-    it('should accept names up to 255 characters', () => {
-        expect(normalizeHashtag(`#${'a'.repeat(255)}`)).toBe('a'.repeat(255));
+    it('should accept names up to 100 characters', () => {
+        expect(normalizeHashtag(`#${'a'.repeat(100)}`)).toBe('a'.repeat(100));
     });
 });
 
