@@ -181,17 +181,17 @@ describe('createRoleMiddleware', () => {
         vi.restoreAllMocks();
     });
 
-    async function request(token: string) {
+    async function request(token: string, host = HOST) {
         return app.request('/test', {
             headers: {
-                host: HOST,
+                host,
                 authorization: `Bearer ${token}`,
             },
         });
     }
 
-    async function getRole(token: string) {
-        const res = await request(token);
+    async function getRole(token: string, host = HOST) {
+        const res = await request(token, host);
         expect(res.status).toBe(200);
 
         return ((await res.json()) as { role: string }).role;
@@ -272,6 +272,49 @@ describe('createRoleMiddleware', () => {
 
         expect(await getRole(signToken(unknownKey))).toBe('Owner');
         expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    describe('when another port of the site hostname serves its own key set', () => {
+        const OTHER_PORT_HOST = `${HOST}:8443`;
+
+        let otherPortKey: TestKey;
+
+        beforeEach(() => {
+            otherPortKey = createTestKey('other-port-key');
+
+            fetchMock.mockImplementation(async (input) =>
+                Response.json({
+                    keys:
+                        new URL(String(input)).host === OTHER_PORT_HOST
+                            ? [otherPortKey.jwk]
+                            : servedKeys,
+                }),
+            );
+        });
+
+        it('does not accept the other port key on the site', async () => {
+            expect(await getRole(signToken(oldKey))).toBe('Owner');
+
+            expect(
+                await getRole(signToken(otherPortKey), OTHER_PORT_HOST),
+            ).toBe('Owner');
+
+            expect(await getRole(signToken(otherPortKey))).toBe('Anonymous');
+            expect(await getRole(signToken(oldKey))).toBe('Owner');
+        });
+
+        it('does not use up the refetch cooldown of the site', async () => {
+            const unknownKey = createTestKey('unknown-key');
+
+            expect(await getRole(signToken(oldKey))).toBe('Owner');
+            expect(await getRole(signToken(unknownKey), OTHER_PORT_HOST)).toBe(
+                'Anonymous',
+            );
+
+            servedKeys = [newKey.jwk, oldKey.jwk];
+
+            expect(await getRole(signToken(newKey))).toBe('Owner');
+        });
     });
 
     it('tries every key for a token without a kid', async () => {
