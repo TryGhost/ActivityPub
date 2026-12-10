@@ -460,6 +460,50 @@ describe('SiteService', () => {
         expect(siteBRow).toBeUndefined();
     });
 
+    it.each([
+        ['upper case', 'F47AC10B-58CC-4372-A567-0E02B2C3D479'],
+        ['accented characters', 'f47ác10b-58cc-4372-a567-0e02b2c3d479'],
+        ['full-width characters', 'ｆ47ac10b-58cc-4372-a567-0e02b2c3d479'],
+    ])(
+        'Rejects ghost_uuid reassignment when the existing host still claims it and the new host reports it in %s',
+        async (_spelling, reportedUUID) => {
+            const ghostUUID = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
+
+            ghostService.getSiteSettings = vi
+                .fn()
+                .mockImplementation((host: string) => {
+                    return Promise.resolve({
+                        site: {
+                            icon: `https://${host}/icon.png`,
+                            title: 'Site',
+                            description: 'Site description',
+                            cover_image: `https://${host}/cover.png`,
+                            site_uuid:
+                                host === 'site-a.tld'
+                                    ? ghostUUID
+                                    : reportedUUID,
+                        },
+                    });
+                });
+
+            await service.initialiseSiteForHost('site-a.tld');
+
+            await expect(
+                service.initialiseSiteForHost('site-b.tld'),
+            ).rejects.toThrow('ghost_uuid is still claimed by another host');
+
+            const siteARow = await db('sites')
+                .where({ host: 'site-a.tld' })
+                .first();
+            expect(siteARow.ghost_uuid).toBe(ghostUUID);
+
+            const siteBRow = await db('sites')
+                .where({ host: 'site-b.tld' })
+                .first();
+            expect(siteBRow).toBeUndefined();
+        },
+    );
+
     it('Allows ghost_uuid reassignment when the old host is unreachable', async () => {
         const ghostUUID = 'migrating-ghost-uuid';
 

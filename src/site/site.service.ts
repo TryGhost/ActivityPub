@@ -46,31 +46,36 @@ export class SiteService {
             throw new Error(`Site already exists for ${host}`);
         }
 
-        let verifiedOwnerHost: string | null = null;
+        let verifiedOwner: { host: string; ghost_uuid: string } | null = null;
 
         if (ghostUuid !== null) {
             const currentOwner = await this.client('sites')
-                .select('host')
+                .select('host', 'ghost_uuid')
                 .where({ ghost_uuid: ghostUuid })
                 .first();
 
             if (currentOwner) {
+                // The lookup's collation ignores case, accents and width, so
+                // check the stored spelling, not the one the new host reports
                 await this.verifyUUIDReleased(
                     currentOwner.host,
                     host,
-                    ghostUuid,
+                    currentOwner.ghost_uuid,
                 );
 
-                verifiedOwnerHost = currentOwner.host;
+                verifiedOwner = currentOwner;
             }
         }
 
         const webhook_secret = crypto.randomBytes(32).toString('hex');
 
         return await this.client.transaction(async (trx) => {
-            if (verifiedOwnerHost) {
+            if (verifiedOwner) {
                 await trx('sites')
-                    .where({ host: verifiedOwnerHost, ghost_uuid: ghostUuid })
+                    .where({
+                        host: verifiedOwner.host,
+                        ghost_uuid: verifiedOwner.ghost_uuid,
+                    })
                     .update({ ghost_uuid: null });
 
                 // The publication moved to this host, so the previous host's
@@ -82,7 +87,7 @@ export class SiteService {
                         'account_id',
                         trx('users')
                             .join('sites', 'sites.id', 'users.site_id')
-                            .where('sites.host', verifiedOwnerHost)
+                            .where('sites.host', verifiedOwner.host)
                             .select('users.account_id'),
                     )
                     .update({
