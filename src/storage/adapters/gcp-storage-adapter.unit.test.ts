@@ -112,6 +112,13 @@ describe('GCPStorageAdapter', () => {
                 const result = await adapter.verifyFileUrl(new URL(invalidUrl));
                 expect(result).toEqual(error('invalid-url'));
             });
+
+            it('rejects an emulator URL that is not HTTP(S)', async () => {
+                const invalidUrl =
+                    'javascript://fake-gcs:4443/.ghost/activitypub/gcs/images/test-uuid/test.png';
+                const result = await adapter.verifyFileUrl(new URL(invalidUrl));
+                expect(result).toEqual(error('invalid-url'));
+            });
         });
 
         describe('in production mode', () => {
@@ -157,6 +164,51 @@ describe('GCPStorageAdapter', () => {
                     'https://storage.googleapis.com/test-bucket/';
                 const result = await adapter.verifyFileUrl(new URL(invalidUrl));
                 expect(result).toEqual(error('invalid-file-path'));
+            });
+
+            it.each([
+                'javascript://storage.googleapis.com/test-bucket/images/test-uuid/test.png?%0Aalert(document.domain)',
+                'http://storage.googleapis.com/test-bucket/images/test-uuid/test.png',
+                'data://storage.googleapis.com/test-bucket/images/test-uuid/test.png',
+            ])(
+                'rejects a GCS URL that is not HTTPS: %s',
+                async (invalidUrl) => {
+                    const result = await adapter.verifyFileUrl(
+                        new URL(invalidUrl),
+                    );
+
+                    expect(result).toEqual(error('invalid-url'));
+                    expect(mockBucket.file).not.toHaveBeenCalled();
+                },
+            );
+
+            it('rejects a GCS URL whose path does not start with the bucket', async () => {
+                const invalidUrl =
+                    'https://storage.googleapis.com/other-bucket/test-bucket/images/test-uuid/test.png';
+                const result = await adapter.verifyFileUrl(new URL(invalidUrl));
+
+                expect(result).toEqual(error('invalid-file-path'));
+                expect(mockBucket.file).not.toHaveBeenCalled();
+            });
+
+            it('rejects a GCS URL with a malformed escape in its path', async () => {
+                const invalidUrl =
+                    'https://storage.googleapis.com/test-bucket/images/%ff';
+                const result = await adapter.verifyFileUrl(new URL(invalidUrl));
+
+                expect(result).toEqual(error('invalid-file-path'));
+                expect(mockBucket.file).not.toHaveBeenCalled();
+            });
+
+            it('checks the whole path after the bucket', async () => {
+                const validUrl =
+                    'https://storage.googleapis.com/test-bucket/images/test-bucket/test.png';
+                const result = await adapter.verifyFileUrl(new URL(validUrl));
+
+                expect(mockBucket.file).toHaveBeenCalledWith(
+                    'images/test-bucket/test.png',
+                );
+                expect(result).toEqual(ok(true));
             });
         });
     });

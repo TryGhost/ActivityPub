@@ -85,6 +85,10 @@ export class GCPStorageAdapter implements StorageAdapter {
     async verifyFileUrl(url: URL): Promise<Result<boolean, VerificationError>> {
         // Check if we're using the GCS emulator and verify the URL matches the nginx proxy path pattern
         if (this.emulatorHost) {
+            if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+                return error('invalid-url');
+            }
+
             if (!url.pathname.startsWith('/.ghost/activitypub/gcs/')) {
                 return error('invalid-url');
             }
@@ -93,18 +97,30 @@ export class GCPStorageAdapter implements StorageAdapter {
         }
 
         // Verify if the URL matches the standard Google Cloud Storage public URL pattern for our bucket
-        if (url.host !== 'storage.googleapis.com') {
+        if (
+            url.protocol !== 'https:' ||
+            url.host !== 'storage.googleapis.com'
+        ) {
             return error('invalid-url');
         }
 
         // Extract the file path from the URL by removing the bucket prefix
-        let filePath = url.pathname.split(`/${this.bucketName}/`)[1];
+        const bucketPrefix = `/${this.bucketName}/`;
+        if (!url.pathname.startsWith(bucketPrefix)) {
+            return error('invalid-file-path');
+        }
+
+        let filePath = url.pathname.slice(bucketPrefix.length);
         if (!filePath) {
             return error('invalid-file-path');
         }
 
         // URL-decode the filePath to handle any special characters
-        filePath = decodeURIComponent(filePath);
+        try {
+            filePath = decodeURIComponent(filePath);
+        } catch (_err) {
+            return error('invalid-file-path');
+        }
 
         // Verify that the file actually exists in our bucket
         try {
