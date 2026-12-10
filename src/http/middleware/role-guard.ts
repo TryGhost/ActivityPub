@@ -85,8 +85,11 @@ function getJwksURL(host: string, ctx: HonoContext) {
     return new URL(GHOST_JWKS_ENDPOINT, `${protocol}://${host}`);
 }
 
+/**
+ * A site's key set is cached under the origin it is fetched from
+ */
 function getKeySetCacheKey(jwksURL: URL): KvKey {
-    return ['cachedJwksSet', jwksURL.hostname];
+    return ['cachedJwksSet', jwksURL.origin];
 }
 
 async function getCachedKeySet(
@@ -263,25 +266,25 @@ export function createRoleMiddleware(
         now = Date.now,
     }: RoleMiddlewareOptions = {},
 ) {
-    // Per-instance record of when each host's key set was last refetched
+    // Per-instance record of when each origin's key set was last refetched
     // because of an unknown key, so a flood of tokens with unknown keys can't
     // make us repeatedly hit the site
     const lastRefetchAt = new Map<string, number>();
 
-    function tryStartRefetch(host: string): boolean {
+    function tryStartRefetch(origin: string): boolean {
         const currentTime = now();
 
-        for (const [cachedHost, refetchedAt] of lastRefetchAt) {
+        for (const [cachedOrigin, refetchedAt] of lastRefetchAt) {
             if (currentTime - refetchedAt >= refetchCooldownMs) {
-                lastRefetchAt.delete(cachedHost);
+                lastRefetchAt.delete(cachedOrigin);
             }
         }
 
-        if (lastRefetchAt.has(host)) {
+        if (lastRefetchAt.has(origin)) {
             return false;
         }
 
-        lastRefetchAt.set(host, currentTime);
+        lastRefetchAt.set(origin, currentTime);
 
         return true;
     }
@@ -363,10 +366,7 @@ export function createRoleMiddleware(
         if (isError(result)) {
             const err = getError(result);
 
-            if (
-                err.type === 'unknown-key' &&
-                tryStartRefetch(jwksURL.hostname)
-            ) {
+            if (err.type === 'unknown-key' && tryStartRefetch(jwksURL.origin)) {
                 logger.info(
                     'JWT signed with unknown key {kid} - refetching key set for {host}',
                     { kid: err.kid, host },
