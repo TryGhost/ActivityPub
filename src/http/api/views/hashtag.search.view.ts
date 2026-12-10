@@ -32,17 +32,30 @@ export class HashtagSearchView {
         // server's SQL mode
         const prefix = hashtag.replace(/[!%_]/g, '!$&');
 
-        return (
-            this.db('hashtags')
-                .select('name')
-                .whereRaw("name LIKE ? ESCAPE '!'", [`${prefix}%`])
-                // The column collation ignores accents, so `cafe` and `café` tie
-                // under a plain sort. A binary comparison keeps the exact match
-                // first.
-                .orderByRaw('(name COLLATE utf8mb4_bin = ?) DESC, name ASC', [
-                    hashtag,
-                ])
-                .limit(SEARCH_RESULT_LIMIT)
-        );
+        // The column collation ignores accents, so `cafe` and `café` tie when
+        // sorting by name. The exact match is looked up through the unique
+        // hash of the name instead, so that it can come first without sorting
+        // the whole range of names with the prefix.
+        const exactMatch: HashtagSearchResult | undefined = await this.db(
+            'hashtags',
+        )
+            .select('name')
+            .whereRaw('name_hash = UNHEX(SHA2(?, 256))', [hashtag])
+            .first();
+
+        const matches: HashtagSearchResult[] = await this.db('hashtags')
+            .select('name')
+            .whereRaw("name LIKE ? ESCAPE '!'", [`${prefix}%`])
+            .orderBy('name', 'asc')
+            .limit(SEARCH_RESULT_LIMIT);
+
+        if (!exactMatch) {
+            return matches;
+        }
+
+        return [
+            exactMatch,
+            ...matches.filter((match) => match.name !== exactMatch.name),
+        ].slice(0, SEARCH_RESULT_LIMIT);
     }
 }
