@@ -7,9 +7,13 @@ COPY --from=docker.io/migrate/migrate:v4.20.1@sha256:76cc2074cb6642631f34a898ced
 
 COPY bin /usr/local/bin
 
+# Loads VAR from VAR_FILE for known secrets, to support Docker secrets.
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+
 # bin/up and bin/create use a relative `migrations` path, so cwd stays at /.
 COPY ./migrations /migrations
 
 ENV MYSQL_DB=""
 
+ENTRYPOINT ["entrypoint.sh"]
 CMD ["up"]
