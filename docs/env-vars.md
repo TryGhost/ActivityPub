@@ -90,6 +90,10 @@ Only Google Cloud Pub/Sub is supported at the moment
 - `MQ_PUBSUB_MAX_DELIVERY_ATTEMPTS` - Maximum delivery attempts to the retry topic before giving up
   - Only used if `MQ_PUBSUB_USE_RETRY_TOPIC` is set to `true`
   - Default is `Infinity` (i.e. no maximum)
+- `PUBSUB_PUSH_AUDIENCE` - Audience of the OIDC token that Pub/Sub sends with each push
+- `PUBSUB_PUSH_SERVICE_ACCOUNT` - Email of the service account that Pub/Sub signs pushes as
+  - The Pub/Sub push routes are only registered when both are set, and then check that each request has a valid token from this account. A failed check is logged as a warning, but the request is still handled
+  - In `development` and `testing` the routes are registered without them, as the Pub/Sub emulator does not sign its pushes
 
 ## Storage Configuration
 
