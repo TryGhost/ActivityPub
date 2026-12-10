@@ -133,7 +133,7 @@ describe('createPubSubPushAuthMiddleware', () => {
 
         expect(res.status).toBe(200);
         expect(warn).toHaveBeenCalledWith(expect.any(String), {
-            problem: 'invalid token: Wrong recipient',
+            problem: 'invalid token',
         });
     });
 
@@ -189,7 +189,9 @@ describe('createPubSubPushAuthMiddleware', () => {
     it('never logs the token itself', async () => {
         const verifyIdToken = vi
             .fn<VerifyIdToken>()
-            .mockRejectedValue(new Error('Token used too late'));
+            .mockRejectedValue(
+                new Error('Invalid token signature: secret-token-value'),
+            );
         const { app, warn } = createApp(verifyIdToken);
 
         await push(app, 'Bearer secret-token-value');

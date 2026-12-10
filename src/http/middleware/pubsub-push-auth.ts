@@ -32,8 +32,9 @@ export function createPubSubPushAuthMiddleware(
                 idToken: authorization.slice('Bearer '.length),
                 audience: config.audience,
             });
-        } catch (err) {
-            return `invalid token: ${err instanceof Error ? err.message : String(err)}`;
+        } catch {
+            // The library's error messages can include the token itself
+            return 'invalid token';
         }
 
         const payload = ticket.getPayload();
