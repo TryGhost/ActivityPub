@@ -473,7 +473,7 @@ async function handleAnnouncedCreate(
     if (!createJson) {
         createJson = await create.toJsonLd();
     }
-    ctx.data.globaldb.set([create.id.href], createJson);
+    await ctx.data.globaldb.set([create.id.href], createJson);
 
     if (!create.objectId) {
         ctx.data.logger.debug('Create object id missing, exit early');
@@ -771,7 +771,7 @@ export function createAnnounceHandler(
                 }
             }
 
-            ctx.data.globaldb.set([object.id.href], objectJson);
+            await ctx.data.globaldb.set([object.id.href], objectJson);
 
             // Set the full object on the activity
             announceJson.object = objectJson as object;
@@ -788,7 +788,7 @@ export function createAnnounceHandler(
             }
         }
 
-        ctx.data.globaldb.set([announce.id.href], announceJson);
+        await ctx.data.globaldb.set([announce.id.href], announceJson);
 
         // This will save the account if it doesn't already exist
         const senderAccount = await accountService.getByApId(sender.id);
@@ -944,7 +944,7 @@ export function createLikeHandler(
 
         // Persist like
         const likeJson = await like.toJsonLd();
-        ctx.data.globaldb.set([like.id.href], likeJson);
+        await ctx.data.globaldb.set([like.id.href], likeJson);
 
         // Persist object if not already persisted
         if (!existing && object && object.id) {
@@ -952,7 +952,7 @@ export function createLikeHandler(
 
             const objectJson = await object.toJsonLd();
 
-            ctx.data.globaldb.set([object.id.href], objectJson);
+            await ctx.data.globaldb.set([object.id.href], objectJson);
         }
     };
 }

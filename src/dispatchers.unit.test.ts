@@ -2147,6 +2147,74 @@ describe('dispatchers', () => {
                     postUrl,
                 );
             });
+
+            it('fails when the announced Create cannot be stored', async () => {
+                const storeError = new Error('ER_DATA_TOO_LONG');
+                vi.mocked(announceCtx.data.globaldb.set).mockRejectedValue(
+                    storeError,
+                );
+
+                await expect(
+                    createHandler()(
+                        announceCtx,
+                        new Announce({
+                            id: new URL('https://group.example/announces/1'),
+                            actor: new Group({ id: groupUrl }),
+                            object: announcedCreate,
+                        }),
+                    ),
+                ).rejects.toThrow(storeError);
+                expect(announceCtx.data.globaldb.set).toHaveBeenCalledWith(
+                    [createId.href],
+                    expect.anything(),
+                );
+            });
+        });
+
+        describe('announced object', () => {
+            const storeError = new Error('ER_DATA_TOO_LONG');
+            const announcedNote = new Note({ id: postUrl });
+            const announce = new Announce({
+                id: new URL('https://victim.example/announces/1'),
+                actor: new Person({ id: victimUrl }),
+                object: postUrl,
+            });
+
+            beforeEach(() => {
+                vi.mocked(lookupObject).mockResolvedValue(announcedNote);
+            });
+
+            it('fails when the announced object cannot be stored', async () => {
+                vi.mocked(announceCtx.data.globaldb.set).mockRejectedValue(
+                    storeError,
+                );
+
+                await expect(
+                    createHandler()(announceCtx, announce),
+                ).rejects.toThrow(storeError);
+                expect(announceCtx.data.globaldb.set).toHaveBeenCalledTimes(1);
+                expect(announceCtx.data.globaldb.set).toHaveBeenCalledWith(
+                    [postUrl.href],
+                    expect.anything(),
+                );
+            });
+
+            it('fails when the Announce cannot be stored', async () => {
+                vi.mocked(announceCtx.data.globaldb.get).mockResolvedValue({
+                    id: postUrl.href,
+                });
+                vi.mocked(announceCtx.data.globaldb.set).mockRejectedValue(
+                    storeError,
+                );
+
+                await expect(
+                    createHandler()(announceCtx, announce),
+                ).rejects.toThrow(storeError);
+                expect(announceCtx.data.globaldb.set).toHaveBeenCalledWith(
+                    [announce.id?.href],
+                    expect.anything(),
+                );
+            });
         });
     });
 
@@ -2191,6 +2259,72 @@ describe('dispatchers', () => {
             expect(mockAccountService.getByApId).not.toHaveBeenCalled();
             expect(likedPost.addLike).not.toHaveBeenCalled();
             expect(mockPostRepository.save).not.toHaveBeenCalled();
+        });
+
+        describe('storing the Like', () => {
+            const storeError = new Error('ER_DATA_TOO_LONG');
+            const likedUrl = new URL(
+                'https://ghost.example/.ghost/activitypub/article/abc',
+            );
+            const like = new Like({
+                id: new URL('https://victim.example/likes/1'),
+                actor: new Person({
+                    id: new URL('https://victim.example/users/index'),
+                }),
+                object: new Note({ id: likedUrl }),
+            });
+            let mockGlobalDb: {
+                get: ReturnType<typeof vi.fn>;
+                set: ReturnType<typeof vi.fn>;
+            };
+
+            const handleLike = () =>
+                createLikeHandler(
+                    {
+                        getByApId: vi.fn().mockResolvedValue(null),
+                    } as unknown as AccountService,
+                    { save: vi.fn() } as unknown as KnexPostRepository,
+                    { getByApId: vi.fn() } as unknown as PostService,
+                )(
+                    {
+                        data: {
+                            logger: {
+                                info: vi.fn(),
+                                debug: vi.fn(),
+                                error: vi.fn(),
+                            },
+                            globaldb: mockGlobalDb,
+                        },
+                    } as unknown as FedifyContext,
+                    like,
+                );
+
+            beforeEach(() => {
+                mockGlobalDb = { get: vi.fn(), set: vi.fn() };
+            });
+
+            it('fails when the Like cannot be stored', async () => {
+                mockGlobalDb.set.mockRejectedValue(storeError);
+
+                await expect(handleLike()).rejects.toThrow(storeError);
+                expect(mockGlobalDb.set).toHaveBeenCalledTimes(1);
+                expect(mockGlobalDb.set).toHaveBeenCalledWith(
+                    [like.id?.href],
+                    expect.anything(),
+                );
+            });
+
+            it('fails when the liked object cannot be stored', async () => {
+                mockGlobalDb.set
+                    .mockResolvedValueOnce(undefined)
+                    .mockRejectedValue(storeError);
+
+                await expect(handleLike()).rejects.toThrow(storeError);
+                expect(mockGlobalDb.set).toHaveBeenLastCalledWith(
+                    [likedUrl.href],
+                    expect.anything(),
+                );
+            });
         });
     });
 });

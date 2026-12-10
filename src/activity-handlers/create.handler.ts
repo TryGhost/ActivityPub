@@ -67,6 +67,6 @@ export class CreateHandler {
         }
 
         const createJson = await create.toJsonLd();
-        ctx.data.globaldb.set([create.id.href], createJson);
+        await ctx.data.globaldb.set([create.id.href], createJson);
     }
 }
