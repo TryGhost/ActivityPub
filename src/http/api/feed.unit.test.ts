@@ -4,7 +4,7 @@ import * as Sentry from '@sentry/node';
 
 import type { AccountEntity } from '@/account/account.entity';
 import type { AppContext } from '@/app';
-import type { FeedService } from '@/feed/feed.service';
+import { type FeedService, InvalidFeedCursorError } from '@/feed/feed.service';
 import { FeedController } from '@/http/api/feed.controller';
 import { PostType } from '@/post/post.entity';
 import type { PostInteractionCountsService } from '@/post/post-interaction-counts.service';
@@ -389,6 +389,18 @@ describe('Feed API', () => {
             expect(
                 postInteractionCountsService.requestUpdate,
             ).not.toHaveBeenCalled();
+        });
+
+        it('should return a 400 when the cursor is not a hashtag feed cursor', async () => {
+            feedService.getHashtagFeedData = vi
+                .fn()
+                .mockRejectedValue(new InvalidFeedCursorError('abc'));
+
+            const response = await feedController.getHashtagFeed(
+                withHashtagParam('ghost'),
+            );
+
+            expect(response.status).toBe(400);
         });
 
         it('should return a 400 for an invalid hashtag', async () => {

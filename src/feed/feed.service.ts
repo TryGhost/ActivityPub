@@ -94,10 +94,23 @@ export type GetFeedDataResultRow =
     | GetFeedDataResultRowReposted
     | GetFeedDataResultRowWithoutReposted;
 
-interface GetFeedDataResult {
+export interface GetFeedDataResult {
     results: GetFeedDataResultRow[];
     nextCursor: string | null;
 }
+
+/**
+ * Thrown when a pagination cursor was not created by the feed it is used with
+ */
+export class InvalidFeedCursorError extends Error {
+    constructor(cursor: string) {
+        super(`Invalid feed cursor: ${cursor}`);
+        this.name = 'InvalidFeedCursorError';
+    }
+}
+
+const HASHTAG_FEED_CURSOR_REGEX =
+    /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)_(\d+)$/;
 
 export class FeedService {
     constructor(
@@ -310,7 +323,8 @@ export class FeedService {
      * @param hashtag Normalized name of the hashtag
      * @param viewerAccountId ID of the account of the user viewing the feed
      * @param limit Maximum number of posts to return
-     * @param cursor Cursor to use for pagination
+     * @param cursor Cursor to use for pagination, as returned in the previous
+     * page. Throws `InvalidFeedCursorError` if it is not a hashtag feed cursor
      */
     async getHashtagFeedData(
         hashtag: string,
@@ -327,23 +341,69 @@ export class FeedService {
             return { results: [], nextCursor: null };
         }
 
-        const results = await this.getPostsForViewerQuery(
+        // Posts can share a published date, so the cursor holds the ID of the
+        // last entry as well, and entries are ordered by it within a date
+        const cursorMatch = cursor
+            ? HASHTAG_FEED_CURSOR_REGEX.exec(cursor)
+            : null;
+
+        if (cursor && cursorMatch === null) {
+            throw new InvalidFeedCursorError(cursor);
+        }
+
+        const results: (GetFeedDataResultRow & {
+            feed_published_at: string;
+            feed_entry_id: number;
+        })[] = await this.getPostsForViewerQuery(
             'post_hashtags',
             viewerAccountId,
         )
+            .select('post_hashtags.id as feed_entry_id')
             .where('post_hashtags.hashtag_id', hashtagRow.id)
             // Posts with a published_at date set in the future are left out
             // until then, else they would pin themselves to the top
             .where('post_hashtags.published_at', '<=', new Date())
             .modify((query) => {
-                if (cursor) {
-                    query.where('post_hashtags.published_at', '<', cursor);
+                if (cursorMatch) {
+                    const publishedAt = new Date(cursorMatch[1]);
+                    const entryId = Number(cursorMatch[2]);
+
+                    query.where((cursorQuery) => {
+                        cursorQuery
+                            .where(
+                                'post_hashtags.published_at',
+                                '<',
+                                publishedAt,
+                            )
+                            .orWhere((tieQuery) => {
+                                tieQuery
+                                    .where(
+                                        'post_hashtags.published_at',
+                                        publishedAt,
+                                    )
+                                    .where('post_hashtags.id', '<', entryId);
+                            });
+                    });
                 }
             })
-            .orderBy('post_hashtags.published_at', 'desc')
+            .orderBy([
+                { column: 'post_hashtags.published_at', order: 'desc' },
+                { column: 'post_hashtags.id', order: 'desc' },
+            ])
             .limit(limit + 1);
 
-        return this.paginateFeedResults(results, limit);
+        const page = this.paginateFeedResults(results, limit);
+
+        if (page.nextCursor === null) {
+            return page;
+        }
+
+        const lastResult = results[limit - 1];
+
+        return {
+            results: page.results,
+            nextCursor: `${new Date(lastResult.feed_published_at).toISOString()}_${lastResult.feed_entry_id}`,
+        };
     }
 
     /**

@@ -3,10 +3,12 @@ import * as Sentry from '@sentry/node';
 import type { Account } from '@/account/account.entity';
 import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import type { AppContext } from '@/app';
-import type {
-    FeedService,
-    FeedType,
-    GetFeedDataResultRow,
+import {
+    type FeedService,
+    type FeedType,
+    type GetFeedDataResult,
+    type GetFeedDataResultRow,
+    InvalidFeedCursorError,
 } from '@/feed/feed.service';
 import { normalizePlainText } from '@/helpers/html';
 import { requireParam } from '@/http/api/helpers/request';
@@ -206,13 +208,26 @@ export class FeedController {
 
         const account = ctx.get('account');
 
-        const { results, nextCursor } =
-            await this.feedService.getHashtagFeedData(
+        let feed: GetFeedDataResult;
+
+        try {
+            feed = await this.feedService.getHashtagFeedData(
                 hashtag,
                 account.id,
                 limit,
                 cursor,
             );
+        } catch (error) {
+            if (error instanceof InvalidFeedCursorError) {
+                return new Response(null, {
+                    status: 400,
+                });
+            }
+
+            throw error;
+        }
+
+        const { results, nextCursor } = feed;
 
         const posts = this.mapFeedResultsToPostDTO(results, account);
 
