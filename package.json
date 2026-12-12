@@ -91,7 +91,7 @@
     "ky": "2.2.0",
     "linkify-html": "4.4.0",
     "linkifyjs": "4.4.0",
-    "mysql2": "3.24.6",
+    "mysql2": "3.26.4",
     "node-html-parser": "9.0.15",
     "reflect-metadata": "0.2.2",
     "sanitize-html": "2.18.2",
