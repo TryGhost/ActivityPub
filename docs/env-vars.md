@@ -77,7 +77,11 @@ Only required if `FEDIFY_KV_STORE_TYPE` is set to `redis`
 
 Only required if `USE_MQ` is set to `true`
 
-Only Google Cloud Pub/Sub is supported at the moment
+- `MQ_ADAPTER` - Message queue adapter that carries Fedify's queue and the events channel
+  - Either the name of a built-in adapter (`gcloud-pubsub`) or a path to a custom adapter module, see [Message queue adapters](./message-queue-adapters.md)
+  - Default: `gcloud-pubsub`
+
+### `gcloud-pubsub` adapter
 
 - `MQ_PUBSUB_PROJECT_ID` - Google Cloud Pub/Sub project ID
 - `MQ_PUBSUB_HOST` - Google Cloud Pub/Sub host address

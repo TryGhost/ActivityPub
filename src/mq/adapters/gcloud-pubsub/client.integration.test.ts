@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { PubSub } from '@google-cloud/pubsub';
 
-import { getFullTopic, initPubSubClient } from '@/pubsub';
+import {
+    getFullTopic,
+    initPubSubClient,
+} from '@/mq/adapters/gcloud-pubsub/client';
 
 vi.mock('@google-cloud/pubsub', () => ({
     PubSub: vi.fn(),

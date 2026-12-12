@@ -66,7 +66,10 @@ import type { FediverseBridge } from '@/activitypub/fediverse-bridge';
 import type { NodeInfoDispatcher } from '@/activitypub/nodeinfo.dispatcher';
 import type { DeleteDispatcher } from '@/activitypub/object-dispatchers/delete.dispatcher';
 import { container } from '@/configuration/container';
-import { registerDependencies } from '@/configuration/registrations';
+import {
+    registerDependencies,
+    registerMessageQueueAdapter,
+} from '@/configuration/registrations';
 import { knex } from '@/db';
 import {
     acceptDispatcher,
@@ -98,7 +101,7 @@ import {
     updateDispatcher,
 } from '@/dispatchers';
 import type { EventSerializer } from '@/events/event';
-import type { createIncomingPubSubMessageHandler } from '@/events/pubsub-http';
+import type { QueuedEvents } from '@/events/queued-events';
 import type { FeedUpdateService } from '@/feed/feed-update.service';
 import type { FlagService } from '@/flag/flag.service';
 import type { GhostPostService } from '@/ghost/ghost-post.service';
@@ -134,7 +137,6 @@ import { createFetchHandler } from '@/http/fetch-handler';
 import type { HostDataContextLoader } from '@/http/host-data-context-loader';
 import { createDeploymentHeadersMiddleware } from '@/http/middleware/deployment-headers';
 import { createHostDataContextMiddleware } from '@/http/middleware/host-data-context';
-import { createPubSubPushAuthMiddleware } from '@/http/middleware/pubsub-push-auth';
 import {
     createRoleMiddleware,
     GhostRole,
@@ -143,10 +145,7 @@ import {
 import { RouteRegistry } from '@/http/routing/route-registry';
 import { setupInstrumentation, spanWrapper } from '@/instrumentation';
 import type { BlueskyEventService } from '@/integration/bluesky-event.service';
-import {
-    createPushMessageHandler,
-    type GCloudPubSubPushMessageQueue,
-} from '@/mq/gcloud-pubsub-push/mq';
+import type { MessageQueueAdapter } from '@/mq/adapter';
 import type { NotificationEventService } from '@/notification/notification-event.service';
 import { PostCreatedEvent } from '@/post/post-created.event';
 import { PostDeletedEvent } from '@/post/post-deleted.event';
@@ -238,14 +237,14 @@ const globalLogging = container.resolve<Logger>('logging');
 setupInstrumentation(globalLogging);
 
 // Init queue
-const globalQueue = container.resolve<GCloudPubSubPushMessageQueue>('queue');
+let globalMqAdapter: MessageQueueAdapter | undefined;
 
 if (process.env.USE_MQ === 'true') {
     globalLogging.info('Message queue is enabled');
 
-    globalQueue.registerErrorListener((error) => {
-        Sentry.captureException(error);
-    });
+    await registerMessageQueueAdapter(container);
+
+    globalMqAdapter = container.resolve<MessageQueueAdapter>('mqAdapter');
 } else {
     globalLogging.info('Message queue is disabled');
 }
@@ -301,6 +300,10 @@ for (const event of [
     PostUpdatedEvent,
 ]) {
     globalEventSerializer.register(event.getName(), event);
+}
+
+if (globalMqAdapter) {
+    container.resolve<QueuedEvents>('commandBus').listen();
 }
 
 /** Fedify */
@@ -721,38 +724,13 @@ app.use(async (ctx, next) => {
     return next();
 });
 
-const pubSubPushAudience = process.env.PUBSUB_PUSH_AUDIENCE;
-const pubSubPushServiceAccount = process.env.PUBSUB_PUSH_SERVICE_ACCOUNT;
+// Routes for message queue adapters whose transport pushes messages
+for (const route of globalMqAdapter?.routes ?? []) {
+    for (const middleware of route.middleware) {
+        app.use(route.path, middleware);
+    }
 
-if (pubSubPushAudience && pubSubPushServiceAccount) {
-    app.use(
-        '/.ghost/activitypub/pubsub/*',
-        createPubSubPushAuthMiddleware({
-            audience: pubSubPushAudience,
-            serviceAccountEmail: pubSubPushServiceAccount,
-        }),
-    );
-}
-
-// Only the queue services are configured to receive Pub/Sub pushes. Local
-// environments use the Pub/Sub emulator, which does not sign its pushes
-if (
-    (pubSubPushAudience && pubSubPushServiceAccount) ||
-    isLocalEnvironment(process.env.NODE_ENV)
-) {
-    app.post('/.ghost/activitypub/pubsub/ghost/push', async (ctx) => {
-        const handler = spanWrapper(
-            container.resolve<
-                ReturnType<typeof createIncomingPubSubMessageHandler>
-            >('pubSubMessageHandler'),
-        );
-        return handler(ctx);
-    });
-
-    app.post(
-        '/.ghost/activitypub/pubsub/fedify/push',
-        spanWrapper(createPushMessageHandler(globalQueue, globalLogging)),
-    );
+    app.post(route.path, spanWrapper(route.handler));
 }
 
 app.use(
