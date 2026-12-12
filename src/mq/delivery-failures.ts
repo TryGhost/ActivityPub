@@ -56,6 +56,31 @@ export class DeliveryFailures {
     }
 
     /**
+     * Record that Fedify gave up delivering to the inbox, for queues where
+     * Fedify does the retrying
+     */
+    async recordForInbox(inbox: URL, error: Error): Promise<void> {
+        this.logging.info(
+            'Recording delivery failure for inbox {inboxUrl}: {error}',
+            { inboxUrl: inbox.href, error },
+        );
+
+        try {
+            await this.accountService.recordDeliveryFailure(
+                inbox,
+                error.message,
+            );
+        } catch (error) {
+            this.logging.error(
+                'Failed to record delivery failure for inbox {inboxUrl}: {error}',
+                { inboxUrl: inbox.href, error },
+            );
+
+            Sentry.captureException(error);
+        }
+    }
+
+    /**
      * Clear the inbox's delivery failures after the message was handled
      */
     async clear(message: FedifyMessage): Promise<void> {

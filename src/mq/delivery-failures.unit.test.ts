@@ -96,6 +96,36 @@ describe('DeliveryFailures', () => {
         });
     });
 
+    describe('recordForInbox', () => {
+        it('should record a delivery failure for the inbox', async () => {
+            await deliveryFailures.recordForInbox(
+                new URL('https://other.com/inbox'),
+                new Error('410 Gone'),
+            );
+
+            expect(accountService.recordDeliveryFailure).toHaveBeenCalledWith(
+                new URL('https://other.com/inbox'),
+                '410 Gone',
+            );
+        });
+
+        it('should report an error from recording instead of throwing it', async () => {
+            const error = new Error('Database unavailable');
+            vi.mocked(accountService.recordDeliveryFailure).mockRejectedValue(
+                error,
+            );
+
+            await expect(
+                deliveryFailures.recordForInbox(
+                    new URL('https://other.com/inbox'),
+                    new Error('410 Gone'),
+                ),
+            ).resolves.toBeUndefined();
+
+            expect(Sentry.captureException).toHaveBeenCalledWith(error);
+        });
+    });
+
     describe('clear', () => {
         it('should clear the delivery failures of the inbox of an outbox message', async () => {
             await deliveryFailures.clear({

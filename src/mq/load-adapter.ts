@@ -7,11 +7,13 @@ import type {
     MessageQueueAdapterFactory,
 } from '@/mq/adapter';
 import { createGCloudPubSubAdapter } from '@/mq/adapters/gcloud-pubsub/adapter';
+import { createRedisAdapter } from '@/mq/adapters/redis/adapter';
 
 export const DEFAULT_MQ_ADAPTER = 'gcloud-pubsub';
 
 const builtInAdapters: Record<string, MessageQueueAdapterFactory> = {
     'gcloud-pubsub': createGCloudPubSubAdapter,
+    redis: createRedisAdapter,
 };
 
 /**

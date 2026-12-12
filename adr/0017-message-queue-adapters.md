@@ -32,7 +32,7 @@ interface MessageQueueAdapter {
 Adapters only move messages. Delivery rules stay in core and apply to every adapter:
 
 - `FederationQueue` wraps the adapter's queue. It drops messages to internal accounts and to inboxes in delivery backoff, and clears an inbox's delivery failures after its message is handled.
-- `DeliveryFailures` records permanent failures. Adapters that retry natively call `recordPermanentDeliveryFailure` from their dependencies when they give up on a message.
+- `DeliveryFailures` records permanent failures. Adapters that retry natively call `recordPermanentDeliveryFailure` from their dependencies when they give up on a message. For the other queues, core records the inboxes that Fedify gives up on.
 - `QueuedEvents` is the `commandBus`. It serializes events on the way out, deserializes them on the way in, and runs listeners in a Fedify context for the event's host.
 - Fedify's circuit breaker stays off for queues with `nativeRetrial: true` and is on otherwise. Holding a host means re-enqueuing with a delay, which only works when the queue supports delays.
 
@@ -57,4 +57,4 @@ The loader imports built-in adapters statically, so they end up in the esbuild b
 
 - `FederationQueue` does not implement `enqueueMany`, because Fedify changes how it fans out when the method exists. An adapter that wants batching needs core support first.
 - Adapters decide their own retry semantics. An adapter with `nativeRetrial: true` that never calls `recordPermanentDeliveryFailure` leaves inboxes without backoff.
-- With `nativeRetrial: false`, Fedify retries and nothing records permanent failures yet, so inboxes never enter backoff. The first adapter of that kind has to connect Fedify's `setOutboxPermanentFailureHandler` to `DeliveryFailures`.
+- With `nativeRetrial: false`, core records a failure through Fedify's `setOutboxPermanentFailureHandler`, which Fedify only calls for `404` and `410` responses and when its circuit breaker stops holding an activity. An inbox that keeps failing with other errors does not enter backoff, and the circuit breaker is what holds deliveries to it.

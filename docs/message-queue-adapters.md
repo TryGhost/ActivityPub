@@ -10,6 +10,7 @@ With `USE_MQ=true`, a message queue adapter carries two channels:
 | Name | Transport |
 |------|-----------|
 | `gcloud-pubsub` (default) | Google Cloud Pub/Sub push subscriptions, see [env vars](./env-vars.md#gcloud-pubsub-adapter) |
+| `redis` | Redis sorted sets, polled by every instance, see [env vars](./env-vars.md#redis-adapter). A message is removed from Redis before it is handled, so an instance that dies mid-message loses it |
 
 ## Custom adapters
 
@@ -36,7 +37,7 @@ export default async function createAdapter({
 }
 ```
 
-The service checks these members at boot and refuses to start if any is missing. `src/mq/adapter.ts` has the TypeScript types.
+The service checks these members and the shape of each route at boot, and refuses to start if anything is missing or invalid. `src/mq/adapter.ts` has the TypeScript types.
 
 ### What the service handles for you
 
@@ -48,5 +49,6 @@ Every adapter's queue gets wrapped, so the adapter does not need to:
 
 ### What the adapter handles
 
-- Retries. With `nativeRetrial: true` on the queue, the transport retries failed messages and Fedify's circuit breaker is off. Call `recordPermanentDeliveryFailure(message, error)` when you give up on a message, so its inbox gets a backoff. Without `nativeRetrial`, Fedify retries and its circuit breaker is on, so `enqueue` must honour the `delay` option.
+- Retries. With `nativeRetrial: true` on the queue, the transport retries failed messages and Fedify's circuit breaker is off. Call `recordPermanentDeliveryFailure(message, error)` when you give up on a message, so its inbox gets a backoff. Without `nativeRetrial`, Fedify retries, its circuit breaker is on, and the service records the inboxes Fedify gives up on. `enqueue` must then honour the `delay` option.
 - Reporting unexpected transport errors through `reportError`.
+- Keeping the queue running when a handler throws. Fedify has already retried or given up on the task by then, so report the error and move on to the next message.

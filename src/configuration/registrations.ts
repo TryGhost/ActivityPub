@@ -9,7 +9,6 @@ import {
     asFunction,
     asValue,
 } from 'awilix';
-import Redis, { type Cluster } from 'ioredis';
 import type { Knex } from 'knex';
 
 import { KnexAccountRepository } from '@/account/account.repository.knex';
@@ -50,6 +49,7 @@ import { FlagService } from '@/flag/flag.service';
 import { GhostPostService } from '@/ghost/ghost-post.service';
 import { allowPrivateAddress, isLocalEnvironment } from '@/helpers/environment';
 import { getSiteSettings } from '@/helpers/ghost';
+import { createRedisConnection } from '@/helpers/redis';
 import { AccountController } from '@/http/api/account.controller';
 import { AtprotoDidController } from '@/http/api/atproto-did.controller';
 import { BlockController } from '@/http/api/block.controller';
@@ -103,89 +103,6 @@ import { ImageProcessor } from '@/storage/image-processor';
 import { ImageStorageService } from '@/storage/image-storage.service';
 import { KnexUserRepository } from '@/user/user.repository.knex';
 import { UserService } from '@/user/user.service';
-
-type RedisMode = 'cluster' | 'standalone';
-
-function getRedisMode(): RedisMode {
-    const mode = process.env.REDIS_MODE || 'cluster';
-
-    if (mode !== 'cluster' && mode !== 'standalone') {
-        throw new Error(
-            `Invalid REDIS_MODE "${mode}". Expected "cluster" or "standalone".`,
-        );
-    }
-
-    return mode;
-}
-
-function getRedisPort(): number {
-    const rawPort = process.env.REDIS_PORT;
-
-    if (!rawPort) {
-        return 6379;
-    }
-
-    const port = Number(rawPort);
-
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error(
-            `Invalid REDIS_PORT "${rawPort}". Expected a port number between 1 and 65535.`,
-        );
-    }
-
-    return port;
-}
-
-/**
- * Create a Redis connection for use as Fedify's KvStore.
- *
- * Defaults to a Redis Cluster connection (the historical behaviour). Set
- * `REDIS_MODE=standalone` to connect to a single-node Redis server, e.g. a
- * plain `redis:alpine` container.
- */
-export function createRedisConnection(logging: Logger): Redis | Cluster {
-    const mode = getRedisMode();
-
-    const host = process.env.REDIS_HOST || 'localhost';
-    const port = getRedisPort();
-    const tls = process.env.REDIS_TLS_CERT
-        ? { ca: process.env.REDIS_TLS_CERT }
-        : undefined;
-
-    const retryStrategy = (times: number) => {
-        const delay = Math.min(times * 50, 2000);
-        logging.warn(
-            `Redis connection retry attempt ${times}, delay ${delay}ms`,
-        );
-        return delay;
-    };
-
-    if (mode === 'standalone') {
-        logging.info('Connecting to Redis in standalone mode');
-
-        return new Redis({
-            host,
-            port,
-            retryStrategy,
-            enableOfflineQueue: true,
-            maxRetriesPerRequest: 3,
-            enableReadyCheck: true,
-            tls,
-        });
-    }
-
-    logging.info('Connecting to Redis in cluster mode');
-
-    return new Redis.Cluster([{ host, port }], {
-        clusterRetryStrategy: retryStrategy,
-        enableOfflineQueue: true,
-        redisOptions: {
-            maxRetriesPerRequest: 3,
-            enableReadyCheck: true,
-            tls,
-        },
-    });
-}
 
 export function registerDependencies(
     container: AwilixContainer,
@@ -262,29 +179,47 @@ export function registerDependencies(
 
     container.register(
         'fedify',
-        asFunction((fedifyKv: KvStore, queue: FederationQueue | undefined) => {
-            return createFederation<ContextData>({
-                kv: fedifyKv,
-                queue,
-                manuallyStartQueue: process.env.MANUALLY_START_QUEUE === 'true',
-                // Fedify >=2.3.0 enables an outbound delivery circuit breaker
-                // by default for queued outbox delivery. When a remote host's
-                // circuit opens, Fedify "holds" activities by re-enqueuing
-                // them with a delay. A queue with native retrial (e.g.
-                // gcloud-pubsub) relies on its own retries plus our per-inbox
-                // delivery backoff, and drops delayed messages, so the
-                // breaker's "retry later" would become a silent dropped
-                // delivery. Keep the breaker only for queues that let Fedify
-                // retry.
-                circuitBreaker:
-                    queue && !queue.nativeRetrial ? undefined : false,
-                skipSignatureVerification:
-                    process.env.SKIP_SIGNATURE_VERIFICATION === 'true' &&
-                    isLocalEnvironment(process.env.NODE_ENV),
-                allowPrivateAddress: allowPrivateAddress(),
-                firstKnock: 'draft-cavage-http-signatures-12',
-            });
-        }).singleton(),
+        asFunction(
+            (
+                fedifyKv: KvStore,
+                queue: FederationQueue | undefined,
+                deliveryFailures: DeliveryFailures,
+            ) => {
+                const fedify = createFederation<ContextData>({
+                    kv: fedifyKv,
+                    queue,
+                    manuallyStartQueue:
+                        process.env.MANUALLY_START_QUEUE === 'true',
+                    // Fedify >=2.3.0 enables an outbound delivery circuit
+                    // breaker by default for queued outbox delivery. When a
+                    // remote host's circuit opens, Fedify "holds" activities
+                    // by re-enqueuing them with a delay. A queue with native
+                    // retrial (e.g. gcloud-pubsub) relies on its own retries
+                    // plus our per-inbox delivery backoff, and drops delayed
+                    // messages, so the breaker's "retry later" would become a
+                    // silent dropped delivery. Keep the breaker only for
+                    // queues that let Fedify retry.
+                    circuitBreaker:
+                        queue && !queue.nativeRetrial ? undefined : false,
+                    skipSignatureVerification:
+                        process.env.SKIP_SIGNATURE_VERIFICATION === 'true' &&
+                        isLocalEnvironment(process.env.NODE_ENV),
+                    allowPrivateAddress: allowPrivateAddress(),
+                    firstKnock: 'draft-cavage-http-signatures-12',
+                });
+
+                // Queues with native retrial report permanent failures through
+                // the adapter. For the others, Fedify decides when to give up
+                if (queue && !queue.nativeRetrial) {
+                    fedify.setOutboxPermanentFailureHandler(
+                        (_ctx, { inbox, error }) =>
+                            deliveryFailures.recordForInbox(inbox, error),
+                    );
+                }
+
+                return fedify;
+            },
+        ).singleton(),
     );
 
     container.register(

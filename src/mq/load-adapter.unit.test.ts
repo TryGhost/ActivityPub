@@ -45,7 +45,7 @@ describe('loadMessageQueueAdapter', () => {
         await expect(
             loadMessageQueueAdapter('rabbitmq', dependencies),
         ).rejects.toThrow(
-            'Unknown message queue adapter [rabbitmq]. Built-in adapters: gcloud-pubsub.',
+            'Unknown message queue adapter [rabbitmq]. Built-in adapters: gcloud-pubsub, redis.',
         );
     });
 

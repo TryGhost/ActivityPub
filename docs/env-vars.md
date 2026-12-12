@@ -63,7 +63,7 @@ This ActivityPub service uses a variety of environment variables to configure it
 
 ## Redis Configuration
 
-Only required if `FEDIFY_KV_STORE_TYPE` is set to `redis`
+Only required if `FEDIFY_KV_STORE_TYPE` or `MQ_ADAPTER` is set to `redis`
 
 - `REDIS_HOST` - Redis server host
 - `REDIS_PORT` - Redis server port
@@ -78,7 +78,7 @@ Only required if `FEDIFY_KV_STORE_TYPE` is set to `redis`
 Only required if `USE_MQ` is set to `true`
 
 - `MQ_ADAPTER` - Message queue adapter that carries Fedify's queue and the events channel
-  - Either the name of a built-in adapter (`gcloud-pubsub`) or a path to a custom adapter module, see [Message queue adapters](./message-queue-adapters.md)
+  - Either the name of a built-in adapter (`gcloud-pubsub`, `redis`) or a path to a custom adapter module, see [Message queue adapters](./message-queue-adapters.md)
   - Default: `gcloud-pubsub`
 
 ### `gcloud-pubsub` adapter
@@ -98,6 +98,13 @@ Only required if `USE_MQ` is set to `true`
 - `PUBSUB_PUSH_SERVICE_ACCOUNT` - Email of the service account that Pub/Sub signs pushes as
   - The Pub/Sub push routes are only registered when both are set, and then reject any request without a valid token from this account
   - In `development` and `testing` the routes are registered without them, as the Pub/Sub emulator does not sign its pushes
+
+### `redis` adapter
+
+Connects with the [Redis configuration](#redis-configuration) above. Fedify retries failed deliveries, and failed events are retried 4 times, 1 to 8 seconds apart.
+
+- `MQ_REDIS_WORKERS` - Number of federation tasks, and separately of events, each instance processes at the same time
+  - Default: `10`
 
 ## Storage Configuration
 
