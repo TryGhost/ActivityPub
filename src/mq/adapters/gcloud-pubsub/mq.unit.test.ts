@@ -4,11 +4,11 @@ import type { PubSub, Topic } from '@google-cloud/pubsub';
 import type { Logger } from '@logtape/logtape';
 import type { Context } from 'hono';
 
-import type { AccountService } from '@/account/account.service';
+import type { MessageQueueAdapterDependencies } from '@/mq/adapter';
 import {
     createPushMessageHandler,
     GCloudPubSubPushMessageQueue,
-} from '@/mq/gcloud-pubsub-push/mq';
+} from '@/mq/adapters/gcloud-pubsub/mq';
 
 vi.mock('@google-cloud/pubsub', () => ({
     PubSub: vi.fn(),
@@ -35,7 +35,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
     let mockLogger: Logger;
     let mockTopic: Topic;
     let mockPubSubClient: PubSub;
-    let mockAccountService: AccountService;
+    let mockDependencies: MessageQueueAdapterDependencies;
 
     beforeEach(() => {
         mockLogger = {
@@ -60,81 +60,18 @@ describe('GCloudPubSubPushMessageQueue', () => {
             }),
         } as unknown as PubSub;
 
-        mockAccountService = {
-            recordDeliveryFailure: vi.fn(),
-            clearDeliveryFailure: vi.fn(),
-            getActiveDeliveryBackoff: vi.fn(),
-            shouldDeliverActivity: vi.fn(),
-        } as unknown as AccountService;
+        mockDependencies = {
+            reportError: vi.fn(),
+            recordPermanentDeliveryFailure: vi.fn(),
+        } as unknown as MessageQueueAdapterDependencies;
     });
 
     describe('enqueue', () => {
-        it('should drop Move activities destined for internal Ghost inboxes', async () => {
-            (
-                mockAccountService.shouldDeliverActivity as Mock
-            ).mockResolvedValue(false);
-
-            const mq = new GCloudPubSubPushMessageQueue(
-                mockLogger,
-                mockPubSubClient,
-                mockAccountService,
-                TOPIC,
-            );
-
-            const inbox = 'https://alice.test/.ghost/activitypub/inbox/index';
-            const message = {
-                id: 'move-123',
-                type: 'outbox',
-                inbox,
-                activity: { type: 'Move' },
-            };
-
-            await mq.enqueue(message);
-
-            expect(
-                mockAccountService.shouldDeliverActivity,
-            ).toHaveBeenCalledWith(new URL(inbox));
-            expect(mockTopic.publishMessage).not.toHaveBeenCalled();
-            expect(mockLogger.info).toHaveBeenCalledWith(
-                expect.stringContaining(
-                    'due to inbox URL being an internal account',
-                ),
-                expect.objectContaining({ fedifyId: message.id }),
-            );
-        });
-
-        it('should still publish Move activities to external inboxes', async () => {
-            const mq = new GCloudPubSubPushMessageQueue(
-                mockLogger,
-                mockPubSubClient,
-                mockAccountService,
-                TOPIC,
-            );
-
-            (
-                mockAccountService.getActiveDeliveryBackoff as Mock
-            ).mockResolvedValue(null);
-
-            const message = {
-                id: 'move-456',
-                type: 'outbox',
-                inbox: 'https://mastodon.social/inbox',
-                activity: { type: 'Move' },
-            };
-
-            await mq.enqueue(message);
-
-            expect(
-                mockAccountService.shouldDeliverActivity,
-            ).not.toHaveBeenCalled();
-            expect(mockTopic.publishMessage).toHaveBeenCalledTimes(1);
-        });
-
         it('should publish a message', async () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
             );
 
@@ -160,7 +97,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
             );
 
@@ -197,12 +134,9 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
             );
-
-            const errorListener = vi.fn();
-            mq.registerErrorListener(errorListener);
 
             const message = {
                 id: 'abc123',
@@ -210,96 +144,8 @@ describe('GCloudPubSubPushMessageQueue', () => {
 
             await mq.enqueue(message);
 
-            expect(errorListener).toHaveBeenCalledTimes(1);
-            expect(errorListener).toHaveBeenCalledWith(error);
-        });
-
-        it('should drop outbox messages with active backoff', async () => {
-            const activeBackoff = {
-                backoffUntil: new Date(Date.now() + 3600000), // 1 hour from now
-                backoffSeconds: 3600,
-            };
-
-            (
-                mockAccountService.getActiveDeliveryBackoff as Mock
-            ).mockResolvedValue(activeBackoff);
-
-            const mq = new GCloudPubSubPushMessageQueue(
-                mockLogger,
-                mockPubSubClient,
-                mockAccountService,
-                TOPIC,
-            );
-
-            const message = {
-                id: 'abc123',
-                type: 'outbox',
-                inbox: 'https://example.com/inbox',
-            };
-
-            await mq.enqueue(message);
-
-            expect(
-                mockAccountService.getActiveDeliveryBackoff,
-            ).toHaveBeenCalledWith(new URL('https://example.com/inbox'));
-            expect(mockTopic.publishMessage).not.toHaveBeenCalled();
-            expect(mockLogger.warn).toHaveBeenCalledWith(
-                expect.stringContaining('Dropping message'),
-                expect.objectContaining({
-                    fedifyId: message.id,
-                    inboxUrl: 'https://example.com/inbox',
-                    backoffUntil: activeBackoff.backoffUntil.toISOString(),
-                    backoffSeconds: activeBackoff.backoffSeconds,
-                }),
-            );
-        });
-
-        it('should enqueue outbox messages without active backoff', async () => {
-            (
-                mockAccountService.getActiveDeliveryBackoff as Mock
-            ).mockResolvedValue(null);
-
-            const mq = new GCloudPubSubPushMessageQueue(
-                mockLogger,
-                mockPubSubClient,
-                mockAccountService,
-                TOPIC,
-            );
-
-            const message = {
-                id: 'abc123',
-                type: 'outbox',
-                inbox: 'https://example.com/inbox',
-            };
-
-            await mq.enqueue(message);
-
-            expect(
-                mockAccountService.getActiveDeliveryBackoff,
-            ).toHaveBeenCalledWith(new URL('https://example.com/inbox'));
-            expect(mockTopic.publishMessage).toHaveBeenCalledTimes(1);
-        });
-
-        it('should enqueue non-outbox messages without checking backoff', async () => {
-            const mq = new GCloudPubSubPushMessageQueue(
-                mockLogger,
-                mockPubSubClient,
-                mockAccountService,
-                TOPIC,
-            );
-
-            const message = {
-                id: 'abc123',
-                type: 'inbox',
-                inbox: 'https://example.com/inbox',
-            };
-
-            await mq.enqueue(message);
-
-            expect(
-                mockAccountService.getActiveDeliveryBackoff,
-            ).not.toHaveBeenCalled();
-            expect(mockTopic.publishMessage).toHaveBeenCalledTimes(1);
+            expect(mockDependencies.reportError).toHaveBeenCalledTimes(1);
+            expect(mockDependencies.reportError).toHaveBeenCalledWith(error);
         });
     });
 
@@ -308,7 +154,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
             );
 
@@ -327,7 +173,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
             );
 
@@ -354,7 +200,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
             );
 
@@ -382,7 +228,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
             );
 
@@ -409,7 +255,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
             );
 
@@ -428,16 +274,13 @@ describe('GCloudPubSubPushMessageQueue', () => {
             );
         });
 
-        it('should execute the error listener if an error occurs', async () => {
+        it('should report the error if an error occurs', async () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
             );
-
-            const errorListener = vi.fn();
-            mq.registerErrorListener(errorListener);
 
             const error = new Error('Failed to handle message');
             const handler = vi.fn().mockRejectedValue(error);
@@ -455,8 +298,8 @@ describe('GCloudPubSubPushMessageQueue', () => {
                 }),
             ).rejects.toThrow(error);
 
-            expect(errorListener).toHaveBeenCalledTimes(1);
-            expect(errorListener).toHaveBeenCalledWith(error);
+            expect(mockDependencies.reportError).toHaveBeenCalledTimes(1);
+            expect(mockDependencies.reportError).toHaveBeenCalledWith(error);
         });
 
         it('should publish to the retry topic from main queue if the useRetryTopic flag is true and the error is classified as retryable', async () => {
@@ -480,7 +323,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
                 true,
                 RETRY_TOPIC,
@@ -535,7 +378,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
                 true,
                 RETRY_TOPIC,
@@ -588,7 +431,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
                 true,
                 RETRY_TOPIC,
@@ -619,12 +462,9 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
             );
-
-            const errorListener = vi.fn();
-            mq.registerErrorListener(errorListener);
 
             const error = new Error('Failed to handle message');
             const handler = vi.fn().mockRejectedValue(error);
@@ -642,12 +482,12 @@ describe('GCloudPubSubPushMessageQueue', () => {
 
                 throw new Error('Expected error to be thrown');
             } catch (err) {
-                expect(errorListener).toHaveBeenCalledTimes(1);
-                expect(errorListener).toHaveBeenCalledWith(err);
+                expect(mockDependencies.reportError).toHaveBeenCalledTimes(1);
+                expect(mockDependencies.reportError).toHaveBeenCalledWith(err);
             }
         });
 
-        it('should handle permanent failures for non-retryable errors', async () => {
+        it('should record a permanent delivery failure for non-retryable errors', async () => {
             const RETRY_TOPIC = 'retry-topic';
 
             const mockRetryTopic = {
@@ -668,7 +508,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
                 true,
                 RETRY_TOPIC,
@@ -695,217 +535,15 @@ describe('GCloudPubSubPushMessageQueue', () => {
             });
 
             expect(
-                mockAccountService.recordDeliveryFailure,
+                mockDependencies.recordPermanentDeliveryFailure,
             ).toHaveBeenCalledWith(
-                new URL('https://other.com/inbox'),
-                error.message,
-            );
-        });
-
-        it('should not record a delivery failure when the message type is not outbox', async () => {
-            const RETRY_TOPIC = 'retry-topic';
-
-            const mockRetryTopic = {
-                publishMessage: vi.fn(),
-            } as unknown as Topic;
-
-            mockPubSubClient = {
-                projectId: PROJECT_ID,
-                topic: vi.fn((topic) => {
-                    if (topic === RETRY_TOPIC) {
-                        return mockRetryTopic;
-                    }
-
-                    throw new Error(`Unexpected topic: ${topic}`);
-                }),
-            } as unknown as PubSub;
-
-            const mq = new GCloudPubSubPushMessageQueue(
-                mockLogger,
-                mockPubSubClient,
-                mockAccountService,
-                TOPIC,
-                true,
-                RETRY_TOPIC,
-            );
-
-            const error = new Error(
-                'Failed to send activity https://example.com/activity/123 to https://other.com/inbox (403 Forbidden):\nForbidden',
-            );
-
-            const handler = vi.fn().mockRejectedValue(error);
-
-            mq.listen(handler);
-
-            await mq.handleMessage({
-                id: 'abc123',
-                data: {
-                    id: 'abc123',
-                    type: 'inbox',
-                    inbox: 'https://other.com/inbox',
-                },
-                attributes: {
-                    fedifyId: 'abc123',
-                },
-            });
-
-            expect(
-                mockAccountService.recordDeliveryFailure,
-            ).not.toHaveBeenCalled();
-        });
-
-        it('should not record a delivery failure when the message inbox is not a string', async () => {
-            const RETRY_TOPIC = 'retry-topic';
-
-            const mockRetryTopic = {
-                publishMessage: vi.fn(),
-            } as unknown as Topic;
-
-            mockPubSubClient = {
-                projectId: PROJECT_ID,
-                topic: vi.fn((topic) => {
-                    if (topic === RETRY_TOPIC) {
-                        return mockRetryTopic;
-                    }
-
-                    throw new Error(`Unexpected topic: ${topic}`);
-                }),
-            } as unknown as PubSub;
-
-            const mq = new GCloudPubSubPushMessageQueue(
-                mockLogger,
-                mockPubSubClient,
-                mockAccountService,
-                TOPIC,
-                true,
-                RETRY_TOPIC,
-            );
-
-            const error = new Error(
-                'Failed to send activity https://example.com/activity/123 to https://other.com/inbox (403 Forbidden):\nForbidden',
-            );
-
-            const handler = vi.fn().mockRejectedValue(error);
-
-            mq.listen(handler);
-
-            await mq.handleMessage({
-                id: 'abc123',
-                data: {
-                    id: 'abc123',
-                    type: 'outbox',
-                    inbox: { url: 'https://other.com/inbox' },
-                },
-                attributes: {
-                    fedifyId: 'abc123',
-                },
-            });
-
-            expect(
-                mockAccountService.recordDeliveryFailure,
-            ).not.toHaveBeenCalled();
-        });
-
-        it('should clear delivery failure on successful message handling', async () => {
-            const mq = new GCloudPubSubPushMessageQueue(
-                mockLogger,
-                mockPubSubClient,
-                mockAccountService,
-                TOPIC,
-            );
-
-            const handler = vi.fn().mockResolvedValue(undefined);
-
-            mq.listen(handler);
-
-            await mq.handleMessage({
-                id: 'abc123',
-                data: {
+                {
                     id: 'abc123',
                     type: 'outbox',
                     inbox: 'https://other.com/inbox',
                 },
-                attributes: {
-                    fedifyId: 'abc123',
-                },
-            });
-
-            expect(handler).toHaveBeenCalledWith({
-                id: 'abc123',
-                type: 'outbox',
-                inbox: 'https://other.com/inbox',
-            });
-            expect(
-                mockAccountService.clearDeliveryFailure,
-            ).toHaveBeenCalledWith(new URL('https://other.com/inbox'));
-        });
-
-        it('should not clear delivery failure when the message type is not outbox', async () => {
-            const mq = new GCloudPubSubPushMessageQueue(
-                mockLogger,
-                mockPubSubClient,
-                mockAccountService,
-                TOPIC,
+                error,
             );
-
-            const handler = vi.fn().mockResolvedValue(undefined);
-
-            mq.listen(handler);
-
-            await mq.handleMessage({
-                id: 'abc123',
-                data: {
-                    id: 'abc123',
-                    type: 'inbox',
-                    inbox: 'https://other.com/inbox',
-                },
-                attributes: {
-                    fedifyId: 'abc123',
-                },
-            });
-
-            expect(handler).toHaveBeenCalledWith({
-                id: 'abc123',
-                type: 'inbox',
-                inbox: 'https://other.com/inbox',
-            });
-            expect(
-                mockAccountService.clearDeliveryFailure,
-            ).not.toHaveBeenCalled();
-        });
-
-        it('should not clear delivery failure when the message inbox is not a string', async () => {
-            const mq = new GCloudPubSubPushMessageQueue(
-                mockLogger,
-                mockPubSubClient,
-                mockAccountService,
-                TOPIC,
-            );
-
-            const handler = vi.fn().mockResolvedValue(undefined);
-
-            mq.listen(handler);
-
-            await mq.handleMessage({
-                id: 'abc123',
-                data: {
-                    id: 'abc123',
-                    type: 'outbox',
-                    inbox: { url: 'https://other.com/inbox' },
-                },
-                attributes: {
-                    fedifyId: 'abc123',
-                },
-            });
-
-            expect(handler).toHaveBeenCalledWith({
-                id: 'abc123',
-                type: 'outbox',
-                inbox: { url: 'https://other.com/inbox' },
-            });
-            expect(
-                mockAccountService.clearDeliveryFailure,
-            ).not.toHaveBeenCalled();
         });
 
         it('should not try and handle a retryable error as a permanent failure', async () => {
@@ -929,7 +567,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
                 true,
                 RETRY_TOPIC,
@@ -972,7 +610,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
 
             // Should NOT call permanent failure handling for retryable errors
             expect(
-                mockAccountService.recordDeliveryFailure,
+                mockDependencies.recordPermanentDeliveryFailure,
             ).not.toHaveBeenCalled();
         });
 
@@ -997,7 +635,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
                 true,
                 RETRY_TOPIC,
@@ -1029,10 +667,14 @@ describe('GCloudPubSubPushMessageQueue', () => {
 
             // Should handle as permanent failure
             expect(
-                mockAccountService.recordDeliveryFailure,
+                mockDependencies.recordPermanentDeliveryFailure,
             ).toHaveBeenCalledWith(
-                new URL('https://other.com/inbox'),
-                error.message,
+                {
+                    id: 'abc123',
+                    type: 'outbox',
+                    inbox: 'https://other.com/inbox',
+                },
+                error,
             );
         });
 
@@ -1057,7 +699,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
             const mq = new GCloudPubSubPushMessageQueue(
                 mockLogger,
                 mockPubSubClient,
-                mockAccountService,
+                mockDependencies,
                 TOPIC,
                 true,
                 RETRY_TOPIC,
@@ -1089,7 +731,7 @@ describe('GCloudPubSubPushMessageQueue', () => {
 
             // Should not handle as permanent failure
             expect(
-                mockAccountService.recordDeliveryFailure,
+                mockDependencies.recordPermanentDeliveryFailure,
             ).not.toHaveBeenCalled();
         });
     });
@@ -1102,7 +744,7 @@ describe('handlePushMessage', () => {
     let ctx: Context;
     let mockLogger: Logger;
     let mockPubSubClient: PubSub;
-    let mockAccountService: AccountService;
+    let mockDependencies: MessageQueueAdapterDependencies;
 
     beforeEach(() => {
         ctx = {
@@ -1130,18 +772,17 @@ describe('handlePushMessage', () => {
             projectId: PROJECT_ID,
         } as unknown as PubSub;
 
-        mockAccountService = {
-            recordDeliveryFailure: vi.fn(),
-            clearDeliveryFailure: vi.fn(),
-            getActiveDeliveryBackoff: vi.fn(),
-        } as unknown as AccountService;
+        mockDependencies = {
+            reportError: vi.fn(),
+            recordPermanentDeliveryFailure: vi.fn(),
+        } as unknown as MessageQueueAdapterDependencies;
     });
 
     it('should return a 429 response if the message queue is not listening', async () => {
         const mq = new GCloudPubSubPushMessageQueue(
             mockLogger,
             mockPubSubClient,
-            mockAccountService,
+            mockDependencies,
             TOPIC,
         );
 
@@ -1156,7 +797,7 @@ describe('handlePushMessage', () => {
         const mq = new GCloudPubSubPushMessageQueue(
             mockLogger,
             mockPubSubClient,
-            mockAccountService,
+            mockDependencies,
             TOPIC,
         );
 
@@ -1177,7 +818,7 @@ describe('handlePushMessage', () => {
         const mq = new GCloudPubSubPushMessageQueue(
             mockLogger,
             mockPubSubClient,
-            mockAccountService,
+            mockDependencies,
             TOPIC,
         );
 
@@ -1202,7 +843,7 @@ describe('handlePushMessage', () => {
         const mq = new GCloudPubSubPushMessageQueue(
             mockLogger,
             mockPubSubClient,
-            mockAccountService,
+            mockDependencies,
             TOPIC,
         );
 
@@ -1219,7 +860,7 @@ describe('handlePushMessage', () => {
         const mq = new GCloudPubSubPushMessageQueue(
             mockLogger,
             mockPubSubClient,
-            mockAccountService,
+            mockDependencies,
             TOPIC,
         );
 
@@ -1238,7 +879,7 @@ describe('handlePushMessage', () => {
         const mq = new GCloudPubSubPushMessageQueue(
             mockLogger,
             mockPubSubClient,
-            mockAccountService,
+            mockDependencies,
             TOPIC,
         );
 
