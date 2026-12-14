@@ -18,7 +18,7 @@ import {
     buildCreateActivityAndObjectFromPost,
     buildUpdateActivityAndObjectFromPost,
 } from '@/helpers/activitypub/activity';
-import { PostType } from '@/post/post.entity';
+import { Post, PostType } from '@/post/post.entity';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostCreatedEvent } from '@/post/post-created.event';
 import { PostDeletedEvent } from '@/post/post-deleted.event';
@@ -117,6 +117,19 @@ export class FediverseBridge {
             [fedifyObject.id!.href],
             await fedifyObject.toJsonLd(),
         );
+
+        // The post was read before building the activity, so a deletion
+        // handled since then has already sent its Delete to followers, and a
+        // Create sent after it would bring the deleted post back. Reading it
+        // again right before sending shrinks that window to the send call
+        // itself. It doesn't close it: a deletion that commits after this read
+        // still has to fetch the account and store its activity before it
+        // sends, so its Delete almost always follows this Create.
+        const currentPost = await this.postRepository.getById(post.id);
+
+        if (!currentPost || Post.isDeleted(currentPost)) {
+            return;
+        }
 
         await this.sendActivityToFollowers(post.author, createActivity);
     }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import EventEmitter from 'node:events';
 
-import { Follow, Reject } from '@fedify/vocab';
+import { Delete, Follow, Reject } from '@fedify/vocab';
 
 import { AccountEntity } from '@/account/account.entity';
 import type { AccountService } from '@/account/account.service';
@@ -689,5 +689,87 @@ describe('FediverseBridge', () => {
         expect(accountService.getAccountById).toHaveBeenCalledWith(999);
         expect(sendActivity).not.toHaveBeenCalled();
         expect(context.data.globaldb.set).not.toHaveBeenCalled();
+    });
+
+    it('should not send the Create to followers if the post is deleted while the Create is being built', async () => {
+        await bridge.init();
+
+        const sendActivity = vi.spyOn(context, 'sendActivity');
+
+        const author = Object.create(AccountEntity);
+        author.id = 123;
+        author.username = 'testuser';
+        author.apId = new URL('https://example.com/user/foo');
+        author.isInternal = true;
+        author.apFollowers = new URL('https://example.com/user/foo/followers');
+
+        const getPost = (deleted: boolean) => {
+            const post = Object.create(Post);
+            post.id = 456;
+            post.author = author;
+            post.type = PostType.Note;
+            post.content = 'Note content';
+            post.apId = new URL('https://example.com/note/post-123');
+            post.mentions = [];
+            post.uuid = 'cb1e7e92-5560-4ceb-9272-7e9d0e2a7da4';
+            post.publishedAt = new Date('2025-01-01T00:00:00Z');
+            post.deleted = deleted;
+
+            return post as Post;
+        };
+
+        // Hold the Create handler while it stores its activity, which is
+        // after it read the post and before it sends anything
+        let releaseCreate!: () => void;
+        let reachedStore!: () => void;
+        const createHeld = new Promise<void>((resolve) => {
+            releaseCreate = resolve;
+        });
+        const storeReached = new Promise<void>((resolve) => {
+            reachedStore = resolve;
+        });
+        vi.mocked(context.data.globaldb.set).mockImplementationOnce(
+            async () => {
+                reachedStore();
+                await createHeld;
+            },
+        );
+
+        vi.mocked(postRepository.getById).mockResolvedValue(getPost(false));
+
+        const handle = (name: string, event: unknown) =>
+            Promise.all(
+                events.listeners(name).map((listener) => listener(event)),
+            );
+
+        const created = handle(
+            PostCreatedEvent.getName(),
+            new PostCreatedEvent(456),
+        );
+        await storeReached;
+
+        vi.mocked(postRepository.getById).mockResolvedValue(getPost(true));
+        vi.mocked(accountService.getAccountById).mockResolvedValue(author);
+
+        await handle(
+            PostDeletedEvent.getName(),
+            new PostDeletedEvent(
+                456,
+                'https://example.com/note/post-123',
+                123,
+                'https://example.com/user/foo',
+                'https://example.com/user/foo/followers',
+                'testuser',
+                true,
+            ),
+        );
+
+        releaseCreate();
+        await created;
+
+        // Only the Delete went out. Sending the Create after it would bring
+        // the deleted post back on followers' servers.
+        expect(sendActivity).toHaveBeenCalledOnce();
+        expect(sendActivity.mock.calls[0][2]).toBeInstanceOf(Delete);
     });
 });
