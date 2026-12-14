@@ -88,7 +88,7 @@
     "ioredis": "5.11.1",
     "jsonwebtoken": "9.0.3",
     "knex": "3.3.0",
-    "ky": "2.2.0",
+    "ky": "2.3.0",
     "linkify-html": "4.4.0",
     "linkifyjs": "4.4.0",
     "mysql2": "3.24.6",
