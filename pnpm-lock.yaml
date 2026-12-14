@@ -228,8 +228,8 @@ importers:
         specifier: 11.23.0
         version: 11.23.0
       awilix:
-        specifier: 14.0.1
-        version: 14.0.1
+        specifier: 14.0.2
+        version: 14.0.2
       es-toolkit:
         specifier: 1.53.2
         version: 1.53.2
@@ -1977,8 +1977,8 @@ packages:
     resolution: {integrity: sha512-zJAaP9zxTcvTHRlejau3ZOY4V7SRpiByf3/dxx2uyKxxor19tpmpV2QRsTKikckwhaPmr2dVpxxMr7jOCYVp5g==}
     engines: {node: '>=6.0.0'}
 
-  awilix@14.0.1:
-    resolution: {integrity: sha512-aqAc8megBo21HXsvKNuho6i42k0JpmSO3I1A56Se5mv0QG8Yeu6L3FY7tSDDJnS/8q9d63nEF4U58LjIdDyekg==}
+  awilix@14.0.2:
+    resolution: {integrity: sha512-fJua7wjA37qlaIJq4FlbwBC1jqTUxhS4EDnIzk14g0dVCXOW41TN0k3b2tlU/VftVsP+QZNKhIRdKaRYqb0/5g==}
     engines: {node: '>=20.0.0'}
 
   aws-ssl-profiles@1.1.2:
@@ -5403,7 +5403,7 @@ snapshots:
 
   await-to-js@3.0.0: {}
 
-  awilix@14.0.1:
+  awilix@14.0.2:
     dependencies:
       fast-glob: 3.3.3
 
