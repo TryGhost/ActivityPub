@@ -231,8 +231,8 @@ importers:
         specifier: 14.0.2
         version: 14.0.2
       es-toolkit:
-        specifier: 1.53.2
-        version: 1.53.2
+        specifier: 1.54.0
+        version: 1.54.0
       google-auth-library:
         specifier: 11.3.4
         version: 11.3.4(supports-color@11.0.0)
@@ -2274,8 +2274,8 @@ packages:
   es-toolkit@1.46.1:
     resolution: {integrity: sha512-5eNtXOs3tbfxXOj04tjjseeWkRWaoCjdEI+96DgwzZoe6c9juL49pXlzAFTI72aWC9Y8p7168g6XIKjh7k6pyQ==}
 
-  es-toolkit@1.53.2:
-    resolution: {integrity: sha512-iUqZ+NlwH4jUgRmXZUxFBsV/9762TQEa1O4IXLFBmDEjVHScBytKuseX23I0+v9ShZ5MYxEx6WKNzm6IPnex8g==}
+  es-toolkit@1.54.0:
+    resolution: {integrity: sha512-FJGi3boRWj37yPXkjLxSJnz0NZoDrBZbmWFz1EBu4bi57oeiOubUrucPwm4TEF4z5G4RIfD28utqMrXa/evTNQ==}
 
   esbuild@0.28.2:
     resolution: {integrity: sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==}
@@ -4196,7 +4196,7 @@ snapshots:
     dependencies:
       '@fedify/fedify': 2.4.6
       '@logtape/logtape': 2.4.3
-      es-toolkit: 1.53.2
+      es-toolkit: 1.54.0
       temporal-polyfill: 1.0.8
 
   '@fedify/uri-template@2.4.6': {}
@@ -4217,7 +4217,7 @@ snapshots:
     dependencies:
       '@cfworker/json-schema': 4.1.7
       byte-encodings: 1.0.11
-      es-toolkit: 1.53.2
+      es-toolkit: 1.54.0
       yaml: 2.9.1
 
   '@fedify/vocab@2.4.6':
@@ -5666,7 +5666,7 @@ snapshots:
 
   es-toolkit@1.46.1: {}
 
-  es-toolkit@1.53.2: {}
+  es-toolkit@1.54.0: {}
 
   esbuild@0.28.2:
     optionalDependencies:
