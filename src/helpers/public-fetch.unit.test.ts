@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import dnsCallback from 'node:dns';
 import dns from 'node:dns/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 
-import { UrlError } from '@fedify/vocab-runtime';
+import { isValidPublicIPv4Address, UrlError } from '@fedify/vocab-runtime';
 
 import {
     fetchPublic,
@@ -11,6 +14,16 @@ import {
     ResponseTooLargeError,
     TIMEOUT_MS,
 } from '@/helpers/public-fetch';
+
+vi.mock('@fedify/vocab-runtime', async (importOriginal) => {
+    const original =
+        await importOriginal<typeof import('@fedify/vocab-runtime')>();
+
+    return {
+        ...original,
+        isValidPublicIPv4Address: vi.fn(original.isValidPublicIPv4Address),
+    };
+});
 
 // IP literals so the address check needs no DNS lookup
 const PUBLIC_URL = 'https://1.1.1.1/ghost/.well-known/jwks.json';
@@ -237,6 +250,64 @@ describe('fetchPublic', () => {
 
         await expect(result).rejects.toThrow('Timed out');
         expect(fetch).not.toHaveBeenCalled();
+    });
+
+    describe('when connecting', () => {
+        let server: Server;
+        let url: string;
+        let requests: number;
+
+        beforeEach(async () => {
+            vi.unstubAllGlobals();
+
+            requests = 0;
+            server = createServer((_req, res) => {
+                requests++;
+                res.end('ok');
+            });
+
+            await new Promise<void>((resolve) =>
+                server.listen(0, '127.0.0.1', resolve),
+            );
+
+            const { port } = server.address() as AddressInfo;
+            url = `http://site.example:${port}/`;
+
+            // `fetchPublic` uses the first lookup for the URL and the second
+            // for the connection
+            vi.spyOn(dns, 'lookup').mockResolvedValue([
+                { address: '1.1.1.1', family: 4 },
+            ] as never);
+            vi.spyOn(dnsCallback, 'lookup').mockImplementation(((
+                _hostname: string,
+                _options: unknown,
+                callback: (err: null, addresses: object[]) => void,
+            ) =>
+                callback(null, [
+                    { address: '127.0.0.1', family: 4 },
+                ])) as never);
+        });
+
+        afterEach(async () => {
+            server.closeAllConnections();
+            await new Promise((resolve) => server.close(resolve));
+        });
+
+        it('refuses a non-public address', async () => {
+            await expect(fetchPublic(url)).rejects.toMatchObject({
+                cause: expect.any(UrlError),
+            });
+            expect(requests).toBe(0);
+        });
+
+        it('requests an address that passes the check', async () => {
+            vi.mocked(isValidPublicIPv4Address).mockReturnValueOnce(true);
+
+            const response = await fetchPublic(url);
+
+            expect(await response.text()).toBe('ok');
+            expect(requests).toBe(1);
+        });
     });
 
     it('refuses methods other than GET', async () => {

@@ -140,6 +140,20 @@ describe('SiteController', () => {
                 false,
             );
         });
+
+        it('returns 500 if an error occurs', async () => {
+            siteController = new SiteController(siteService, accountService);
+
+            vi.mocked(siteService.initialiseSiteForHost).mockRejectedValue(
+                new Error('test'),
+            );
+
+            const ctx = getMockAppContext('example.com');
+            const response = await siteController.handleGetSiteData(ctx);
+
+            expect(response.status).toBe(500);
+            expect(await response.text()).toEqual('Failed to get site data');
+        });
     });
 
     describe('handleDisableSite', () => {

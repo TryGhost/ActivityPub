@@ -1,4 +1,13 @@
-import { UrlError, validatePublicUrl } from '@fedify/vocab-runtime';
+import dns from 'node:dns';
+import type { LookupFunction } from 'node:net';
+
+import {
+    isValidPublicIPv4Address,
+    isValidPublicIPv6Address,
+    UrlError,
+    validatePublicUrl,
+} from '@fedify/vocab-runtime';
+import { Agent } from 'undici';
 
 import { allowPrivateAddress } from '@/helpers/environment';
 
@@ -60,7 +69,9 @@ export async function fetchPublic(
             headers: request.headers,
             signal,
             redirect: 'manual',
-        });
+            dispatcher: allowPrivateAddress() ? undefined : publicAgent,
+            // Node's `fetch()` takes a dispatcher, but its types leave it out
+        } as RequestInit);
 
         const location = response.headers.get('location');
 
@@ -73,6 +84,40 @@ export async function fetchPublic(
 
     throw new Error(`Too many redirects fetching ${request.url}`);
 }
+
+/** `dns.lookup()` for connections that may only use public addresses */
+const lookupPublicAddress: LookupFunction = (hostname, options, callback) => {
+    dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
+        if (err) {
+            callback(err, []);
+
+            return;
+        }
+
+        const allPublic = addresses.every(({ address, family }) =>
+            family === 6
+                ? isValidPublicIPv6Address(address)
+                : isValidPublicIPv4Address(address),
+        );
+
+        if (!allPublic) {
+            callback(
+                new UrlError(`Invalid or private address: ${hostname}`),
+                [],
+            );
+
+            return;
+        }
+
+        if (options.all) {
+            callback(null, addresses);
+        } else {
+            callback(null, addresses[0].address, addresses[0].family);
+        }
+    });
+};
+
+const publicAgent = new Agent({ connect: { lookup: lookupPublicAddress } });
 
 function limitBodySize(response: Response, url: URL): Response {
     if (!response.body) {
