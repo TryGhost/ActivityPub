@@ -55,12 +55,9 @@ export class SiteController {
                 error,
                 host,
             });
-            return new Response(
-                error instanceof Error ? error.message : 'Unknown error',
-                {
-                    status: 500,
-                },
-            );
+            return new Response('Failed to get site data', {
+                status: 500,
+            });
         }
     }
 
