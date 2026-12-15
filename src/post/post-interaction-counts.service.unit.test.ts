@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Logger } from '@logtape/logtape';
 
+import type { AsyncEvents } from '@/core/events';
 import { error, ok } from '@/core/result';
-import type { PubSubEvents } from '@/events/pubsub';
 import type { Post } from '@/post/post.entity';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import {
@@ -18,7 +18,7 @@ describe('PostInteractionCountsService', () => {
     let mockPostService: PostService;
     let mockPostRepository: KnexPostRepository;
     let mockLogger: Logger;
-    let mockPubSubEvents: PubSubEvents;
+    let mockCommandBus: AsyncEvents;
 
     beforeEach(() => {
         mockPostService = {
@@ -31,15 +31,15 @@ describe('PostInteractionCountsService', () => {
             info: vi.fn(),
             error: vi.fn(),
         } as unknown as Logger;
-        mockPubSubEvents = {
+        mockCommandBus = {
             on: vi.fn(),
             emitAsync: vi.fn(),
-        } as unknown as PubSubEvents;
+        } as unknown as AsyncEvents;
         service = new PostInteractionCountsService(
             mockPostService,
             mockPostRepository,
             mockLogger,
-            mockPubSubEvents,
+            mockCommandBus,
         );
     });
 
@@ -51,12 +51,12 @@ describe('PostInteractionCountsService', () => {
 
             service.init();
 
-            expect(mockPubSubEvents.on).toHaveBeenCalledWith(
+            expect(mockCommandBus.on).toHaveBeenCalledWith(
                 PostInteractionCountsUpdateRequestedEvent.getName(),
                 expect.any(Function),
             );
 
-            const handler = vi.mocked(mockPubSubEvents.on).mock.calls[0][1];
+            const handler = vi.mocked(mockCommandBus.on).mock.calls[0][1];
 
             await handler(
                 new PostInteractionCountsUpdateRequestedEvent([1, 2, 3]),
@@ -70,14 +70,13 @@ describe('PostInteractionCountsService', () => {
         it('should publish a PostInteractionCountsUpdateRequestedEvent', async () => {
             await service.requestUpdate('example.com', [1, 2, 3]);
 
-            expect(mockPubSubEvents.emitAsync).toHaveBeenCalledWith(
+            expect(mockCommandBus.emitAsync).toHaveBeenCalledWith(
                 PostInteractionCountsUpdateRequestedEvent.getName(),
                 expect.any(PostInteractionCountsUpdateRequestedEvent),
                 'example.com',
             );
 
-            const event = vi.mocked(mockPubSubEvents.emitAsync).mock
-                .calls[0][1];
+            const event = vi.mocked(mockCommandBus.emitAsync).mock.calls[0][1];
 
             expect(
                 (

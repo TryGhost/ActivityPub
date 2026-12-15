@@ -20,7 +20,7 @@ vi.mock('ioredis', () => {
     return { default: Redis, Cluster };
 });
 
-import { createRedisConnection } from './registrations';
+import { createRedisConnection } from '@/helpers/redis';
 
 describe('createRedisConnection', () => {
     const logging = {
