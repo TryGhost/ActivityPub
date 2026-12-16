@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isActor, lookupObject, Person } from '@fedify/vocab';
-import { UrlError } from '@fedify/vocab-runtime';
 import type { Knex } from 'knex';
 
 import type { AccountEntity } from '@/account/account.entity';
@@ -22,15 +21,6 @@ vi.mock('@fedify/vocab', async () => {
         lookupObject: vi.fn(),
     };
 });
-
-vi.mock('@fedify/vocab-runtime', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@fedify/vocab-runtime')>()),
-    validatePublicUrl: vi.fn(async (url: string) => {
-        if (new URL(url).hostname === '10.0.0.1') {
-            throw new UrlError(`Invalid or private address: ${url}`);
-        }
-    }),
-}));
 
 vi.mock('@/lookup-helpers', () => ({
     lookupActorProfile: vi.fn(),

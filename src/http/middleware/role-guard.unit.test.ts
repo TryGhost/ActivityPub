@@ -16,7 +16,6 @@ import type {
     KvStoreListEntry,
     KvStoreSetOptions,
 } from '@fedify/fedify';
-import { UrlError, validatePublicUrl } from '@fedify/vocab-runtime';
 import type { Logger } from '@logtape/logtape';
 import { Hono } from 'hono';
 import jwt from 'jsonwebtoken';
@@ -25,15 +24,6 @@ import type { HonoContextVariables } from '@/app';
 import { MAX_RESPONSE_SIZE } from '@/helpers/public-fetch';
 import { createRoleMiddleware, type JWK } from '@/http/middleware/role-guard';
 import { redirectingFetch } from '@/test/redirecting-fetch';
-
-vi.mock('@fedify/vocab-runtime', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@fedify/vocab-runtime')>()),
-    validatePublicUrl: vi.fn(async (url: string) => {
-        if (new URL(url).hostname === '10.0.0.1') {
-            throw new UrlError(`Invalid or private address: ${url}`);
-        }
-    }),
-}));
 
 type TestKey = {
     kid: string;
@@ -491,7 +481,6 @@ describe('createRoleMiddleware', () => {
 
             expect(res.status).toBe(401);
             expect(requested).not.toContain(NON_PUBLIC_JWKS_URL);
-            expect(validatePublicUrl).toHaveBeenCalledWith(NON_PUBLIC_JWKS_URL);
         });
     });
 

@@ -5,15 +5,6 @@ import { UrlError } from '@fedify/vocab-runtime';
 import { getSiteSettings } from '@/helpers/ghost';
 import { redirectingFetch } from '@/test/redirecting-fetch';
 
-vi.mock('@fedify/vocab-runtime', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@fedify/vocab-runtime')>()),
-    validatePublicUrl: vi.fn(async (url: string) => {
-        if (new URL(url).hostname === '10.0.0.1') {
-            throw new UrlError(`Invalid or private address: ${url}`);
-        }
-    }),
-}));
-
 describe('getSiteSettings', () => {
     const host = 'example.com';
 

@@ -1,11 +1,10 @@
-import dns from 'node:dns';
-import type { LookupFunction } from 'node:net';
+import { Resolver } from 'node:dns/promises';
+import { isIP, type LookupFunction } from 'node:net';
 
 import {
     isValidPublicIPv4Address,
     isValidPublicIPv6Address,
     UrlError,
-    validatePublicUrl,
 } from '@fedify/vocab-runtime';
 import { Agent } from 'undici';
 
@@ -63,7 +62,7 @@ export async function fetchPublic(
     ]);
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-        url = await prepareHop(url, signal, options);
+        url = prepareHop(url, options);
 
         const response = await fetch(url, {
             headers: request.headers,
@@ -85,36 +84,79 @@ export async function fetchPublic(
     throw new Error(`Too many redirects fetching ${request.url}`);
 }
 
-/** `dns.lookup()` for connections that may only use public addresses */
-const lookupPublicAddress: LookupFunction = (hostname, options, callback) => {
-    dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
-        if (err) {
-            callback(err, []);
+/**
+ * Uses c-ares, as `dns.lookup()` holds one of libuv's four threads until the
+ * system resolver gives up
+ */
+const resolver = new Resolver();
 
-            return;
-        }
+function isPublicAddress(address: string): boolean {
+    return isIP(address) === 6
+        ? isValidPublicIPv6Address(address)
+        : isValidPublicIPv4Address(address);
+}
 
-        const allPublic = addresses.every(({ address, family }) =>
-            family === 6
-                ? isValidPublicIPv6Address(address)
-                : isValidPublicIPv4Address(address),
+async function resolvePublicAddresses(hostname: string) {
+    const [v4, v6] = await Promise.allSettled([
+        resolver.resolve4(hostname),
+        resolver.resolve6(hostname),
+    ]);
+
+    const addresses = [
+        ...(v4.status === 'fulfilled' ? v4.value : []).map((address) => ({
+            address,
+            family: 4,
+        })),
+        ...(v6.status === 'fulfilled' ? v6.value : []).map((address) => ({
+            address,
+            family: 6,
+        })),
+    ];
+
+    if (addresses.length === 0) {
+        const notFound = [v4, v6].every(
+            (result) =>
+                result.status === 'rejected' &&
+                ['ENOTFOUND', 'ENODATA'].includes(result.reason?.code),
         );
 
-        if (!allPublic) {
-            callback(
-                new UrlError(`Invalid or private address: ${hostname}`),
-                [],
+        // The codes `dns.lookup()` gives, which the site ownership check
+        // tells apart
+        throw Object.assign(new Error(`DNS lookup failed: ${hostname}`), {
+            code: notFound ? 'ENOTFOUND' : 'EAI_AGAIN',
+        });
+    }
+
+    if (!addresses.every(({ address }) => isPublicAddress(address))) {
+        throw new UrlError(`Invalid or private address: ${hostname}`);
+    }
+
+    return addresses;
+}
+
+/** A lookup for connections that may only use public addresses */
+const lookupPublicAddress: LookupFunction = (hostname, options, callback) => {
+    resolvePublicAddresses(hostname).then(
+        (addresses) => {
+            const matching = addresses.filter(
+                ({ family }) => !options.family || family === options.family,
             );
 
-            return;
-        }
-
-        if (options.all) {
-            callback(null, addresses);
-        } else {
-            callback(null, addresses[0].address, addresses[0].family);
-        }
-    });
+            if (matching.length === 0) {
+                callback(
+                    Object.assign(new Error(`No address for ${hostname}`), {
+                        code: 'ENOTFOUND',
+                    }),
+                    [],
+                );
+            } else if (options.all) {
+                callback(null, matching);
+            } else {
+                callback(null, matching[0].address, matching[0].family);
+            }
+        },
+        (err) => callback(err, []),
+    );
 };
 
 const publicAgent = new Agent({ connect: { lookup: lookupPublicAddress } });
@@ -149,42 +191,16 @@ function limitBodySize(response: Response, url: URL): Response {
     });
 }
 
-/**
- * The DNS lookup behind `validatePublicUrl` can't be cancelled, so this stops
- * waiting for it instead
- */
-async function validatePublicUrlUntilAborted(url: URL, signal: AbortSignal) {
-    signal.throwIfAborted();
-
-    const validation = validatePublicUrl(url.href);
-    validation.catch(() => {});
-
-    let onAbort = () => {};
-
-    const aborted = new Promise<never>((_resolve, reject) => {
-        onAbort = () => reject(signal.reason);
-    });
-
-    signal.addEventListener('abort', onAbort, { once: true });
-
-    try {
-        await Promise.race([validation, aborted]);
-    } finally {
-        signal.removeEventListener('abort', onAbort);
-    }
-}
-
-async function prepareHop(
+function prepareHop(
     url: URL,
-    signal: AbortSignal,
     { httpsOnly = false, searchParams = {} }: PublicFetchOptions,
-): Promise<URL> {
+): URL {
     if (httpsOnly && url.protocol !== 'https:') {
         throw new UrlError(`Only HTTPS is allowed: ${url.href}`);
     }
 
     if (!allowPrivateAddress()) {
-        await validatePublicUrlUntilAborted(url, signal);
+        checkHost(url);
     }
 
     const prepared = new URL(url);
@@ -194,4 +210,20 @@ async function prepareHop(
     }
 
     return prepared;
+}
+
+/**
+ * Hostnames are checked as they are looked up to connect, but connecting to an
+ * IP address skips the lookup
+ */
+function checkHost(url: URL) {
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        throw new UrlError(`Unsupported protocol: ${url.protocol}`);
+    }
+
+    const host = url.hostname.replace(/^\[(.*)\]$/, '$1');
+
+    if (host === 'localhost' || (isIP(host) !== 0 && !isPublicAddress(host))) {
+        throw new UrlError(`Invalid or private address: ${url.href}`);
+    }
 }
