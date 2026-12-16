@@ -553,14 +553,7 @@ export class KnexAccountRepository {
         host: string,
     ): Promise<Account | null> {
         const accountRow = await this.db('accounts')
-            .where((qb) => {
-                qb.whereRaw('LOWER(accounts.username) = LOWER(?)', [
-                    username,
-                ]).orWhereRaw(
-                    "LOWER(SUBSTRING_INDEX(accounts.ap_id, '/', -1)) = LOWER(?)",
-                    [username],
-                );
-            })
+            .whereRaw('LOWER(accounts.username) = LOWER(?)', [username])
             .whereRaw(
                 'accounts.webfinger_host_hash = UNHEX(SHA2(LOWER(?), 256))',
                 [host],
