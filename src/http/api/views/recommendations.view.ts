@@ -151,7 +151,7 @@ export class RecommendationsView {
             id: result.ap_id,
             name: result.name || '',
             handle: getAccountHandle(result.domain, result.username),
-            avatarUrl: result.avatar_url || null,
+            avatarUrl: webUrl(result.avatar_url),
             bio: sanitizeProfileHtml(result.bio || ''),
             url: webUrl(result.url),
             followedByMe: false, // Recommendations are accounts the viewer doesn't follow

@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 
 import { getAccountHandle } from '@/account/utils';
+import { webUrl } from '@/http/api/helpers/web-url';
 import type { BlockedDomainDTO, MinimalAccountDTO } from '@/http/api/types';
 import { domainBlockMatchesAccount } from '@/moderation/domain-blocks';
 
@@ -42,7 +43,7 @@ export class BlocksView {
             apId: result.ap_id,
             name: result.name || '',
             handle: getAccountHandle(result.domain, result.username),
-            avatarUrl: result.avatar_url || null,
+            avatarUrl: webUrl(result.avatar_url),
             followedByMe: false,
             blockedByMe: true,
             domainBlockedByMe: !!result.domain_blocked_by_me,

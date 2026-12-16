@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 
 import { getAccountHandle } from '@/account/utils';
+import { webUrl } from '@/http/api/helpers/web-url';
 import type { AccountSearchResult } from '@/http/api/search.controller';
 import { domainBlockMatchesAccount } from '@/moderation/domain-blocks';
 
@@ -184,7 +185,7 @@ export class AccountSearchView {
             id: result.ap_id,
             name: result.name || '',
             handle: getAccountHandle(result.domain, result.username),
-            avatarUrl: result.avatar_url || null,
+            avatarUrl: webUrl(result.avatar_url),
             followedByMe: result.followed_by_me === 1,
             // blockedByMe and domainBlockedByMe are always false since we filter them out
             blockedByMe: false,

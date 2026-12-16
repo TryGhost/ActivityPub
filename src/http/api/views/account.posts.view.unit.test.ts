@@ -88,6 +88,53 @@ describe('Account Posts View', () => {
             expect(result.url).toBe('');
         });
 
+        it('omits non-HTTP media from the API result', () => {
+            const image = { type: 'Image', url: 'https://example.test/1.png' };
+            const author = {
+                id: 'https://example.test/users/alice',
+                preferredUsername: 'alice',
+                icon: { url: 'urn:example:avatar' },
+            };
+
+            const result = view.mapActivityToPostDTO({
+                type: 'Announce',
+                actor: author,
+                object: {
+                    id: 'https://example.test/objects/1',
+                    image: { type: 'Image', url: 'urn:example:image' },
+                    attachment: [
+                        image,
+                        { type: 'Image', url: 'urn:example:image' },
+                    ],
+                    attributedTo: author,
+                },
+            });
+
+            expect(result.featureImageUrl).toBeNull();
+            expect(result.attachments).toEqual([image]);
+            expect(result.author.avatarUrl).toBe('');
+            expect(result.repostedBy?.avatarUrl).toBe('');
+        });
+
+        it('keeps media given as a single object', () => {
+            const image = { type: 'Image', url: 'https://example.test/1.png' };
+
+            const result = view.mapActivityToPostDTO({
+                object: {
+                    id: 'https://example.test/objects/1',
+                    image,
+                    attachment: image,
+                    attributedTo: {
+                        id: 'https://example.test/users/alice',
+                        preferredUsername: 'alice',
+                    },
+                },
+            });
+
+            expect(result.featureImageUrl).toBe(image.url);
+            expect(result.attachments).toEqual([image]);
+        });
+
         it('should map a regular post activity to PostDTO', () => {
             const activity = {
                 type: 'Create',
@@ -587,6 +634,32 @@ describe('Account Posts View', () => {
             reposter_avatar_url: null,
             reposter_followed_by_current_user: 0 as const,
         } satisfies Parameters<typeof view.mapToPostDTO>[0];
+
+        it('omits stored non-HTTP media from the API result', () => {
+            const image = {
+                type: 'Image',
+                mediaType: 'image/png',
+                name: '',
+                url: 'https://example.com/1.png',
+            };
+
+            const result = view.mapToPostDTO(
+                {
+                    ...baseRow,
+                    post_image_url: 'urn:example:image',
+                    post_attachments: [
+                        image,
+                        { ...image, url: 'urn:example:image' },
+                    ],
+                    author_avatar_url: 'urn:example:avatar',
+                },
+                1,
+            );
+
+            expect(result.featureImageUrl).toBeNull();
+            expect(result.attachments).toEqual([image]);
+            expect(result.author.avatarUrl).toBe('');
+        });
 
         it('returns inReplyTo null when parent columns are absent', () => {
             expect(view.mapToPostDTO(baseRow, 1).inReplyTo).toBeNull();

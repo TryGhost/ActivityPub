@@ -10,7 +10,7 @@ import type {
 } from '@/feed/feed.service';
 import { normalizePlainText } from '@/helpers/html';
 import { requireParam } from '@/http/api/helpers/request';
-import { webUrl } from '@/http/api/helpers/web-url';
+import { hasWebUrl, webUrl } from '@/http/api/helpers/web-url';
 import type { PostDTO } from '@/http/api/types';
 import { APIRoute, RequireRoles } from '@/http/decorators/route.decorator';
 import { GhostRole } from '@/http/middleware/role-guard';
@@ -167,19 +167,21 @@ export class FeedController {
                 contentWarning: result.post_content_warning ?? null,
                 content: result.post_content ?? '',
                 url: webUrl(result.post_url) ?? '',
-                featureImageUrl: result.post_image_url ?? null,
+                featureImageUrl: webUrl(result.post_image_url),
                 publishedAt: result.post_published_at,
                 likeCount: result.post_like_count,
                 likedByMe: result.post_liked_by_user === 1,
                 replyCount: result.post_reply_count,
                 readingTimeMinutes: result.post_reading_time_minutes,
                 attachments: result.post_attachments
-                    ? result.post_attachments.map((attachment) => ({
-                          type: attachment.type ?? '',
-                          mediaType: attachment.mediaType ?? '',
-                          name: attachment.name ?? '',
-                          url: attachment.url,
-                      }))
+                    ? result.post_attachments
+                          .filter(hasWebUrl)
+                          .map((attachment) => ({
+                              type: attachment.type ?? '',
+                              mediaType: attachment.mediaType ?? '',
+                              name: attachment.name ?? '',
+                              url: attachment.url,
+                          }))
                     : [],
                 author: {
                     id: result.author_id.toString(),
@@ -193,7 +195,7 @@ export class FeedController {
                     ),
                     name: result.author_name ?? '',
                     url: webUrl(result.author_url) ?? '',
-                    avatarUrl: result.author_avatar_url ?? '',
+                    avatarUrl: webUrl(result.author_avatar_url) ?? '',
                     followedByMe: result.author_followed_by_user === 1,
                 },
                 authoredByMe: result.author_id === myAccount.id,
@@ -212,7 +214,7 @@ export class FeedController {
                           ),
                           name: result.reposter_name ?? '',
                           url: webUrl(result.reposter_url) ?? '',
-                          avatarUrl: result.reposter_avatar_url ?? '',
+                          avatarUrl: webUrl(result.reposter_avatar_url) ?? '',
                           followedByMe: result.reposter_followed_by_user === 1,
                       }
                     : null,

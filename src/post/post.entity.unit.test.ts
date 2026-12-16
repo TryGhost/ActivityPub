@@ -76,6 +76,49 @@ describe('Post', () => {
         },
     );
 
+    it.each([
+        ['http://example.test/image.png', 'http://example.test/image.png'],
+        ['https://example.test/image.png', 'https://example.test/image.png'],
+        ['urn:example:image', undefined],
+    ])(
+        'applies the media URL policy to %s on creation and update',
+        async (input, expected) => {
+            const author = await externalAccount();
+            const post = Post.createFromData(author, {
+                type: PostType.Note,
+                apId: new URL('https://example.test/objects/1'),
+                imageUrl: new URL(input),
+                attachments: [
+                    {
+                        type: 'Image',
+                        mediaType: 'image/png',
+                        name: null,
+                        url: new URL(input),
+                    },
+                ],
+            });
+            const createdImageUrl = post.imageUrl?.href;
+
+            post.update(author, {
+                title: null,
+                content: null,
+                excerpt: null,
+                summary: null,
+                imageUrl: new URL(input),
+                url: new URL('https://example.test/post'),
+                metadata: null,
+            });
+
+            expect([createdImageUrl, post.imageUrl?.href]).toEqual([
+                expected,
+                expected,
+            ]);
+            expect(post.attachments.map(({ url }) => url.href)).toEqual(
+                expected ? [expected] : [],
+            );
+        },
+    );
+
     describe('delete', () => {
         it('Should be possible to delete posts authored by the account', async () => {
             const author = await internalAccount();
