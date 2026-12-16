@@ -8,8 +8,13 @@ import type { AccountService } from '@/account/account.service';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { error, getValue, isError, ok } from '@/core/result';
 import type { ModerationService } from '@/moderation/moderation.service';
+import type { Post } from '@/post/post.entity';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
-import { MAX_TAGS_PER_POST, PostService } from '@/post/post.service';
+import {
+    MAX_FETCHED_ANCESTORS,
+    MAX_TAGS_PER_POST,
+    PostService,
+} from '@/post/post.service';
 import type { ImageStorageService } from '@/storage/image-storage.service';
 
 vi.mock('@fedify/vocab', async (importOriginal) => ({
@@ -38,7 +43,10 @@ describe('PostService', () => {
                 ensureByApId: vi.fn().mockResolvedValue(error('not-found')),
             };
             const contextFactory = {
-                getFedifyContext: () => ({ getDocumentLoader: vi.fn() }),
+                getFedifyContext: () => ({
+                    getDocumentLoader: vi.fn(),
+                    data: { logger: { error: vi.fn() } },
+                }),
             };
             vi.mocked(lookupObject).mockResolvedValueOnce(note);
             const service = new PostService(
@@ -153,6 +161,60 @@ describe('PostService', () => {
                 MAX_TAGS_PER_POST,
             );
         });
+
+        it.each([
+            ['no ancestor is stored', null],
+            ['an ancestor past the limit is stored', 1000],
+        ] as const)(
+            'fetches a limited number of ancestors when %s',
+            async (_label, storedAncestorId) => {
+                const noteId = (n: number) =>
+                    new URL(`https://posts.example.invalid/notes/${n}`);
+                const storedAncestorApId = noteId(MAX_FETCHED_ANCESTORS + 1);
+                const { service, repository } = setup(authorId, false);
+
+                vi.mocked(lookupObject)
+                    .mockReset()
+                    .mockImplementation(async (id) => {
+                        const n = Number(id.toString().split('/').pop());
+
+                        return new Note({
+                            id: noteId(n),
+                            attribution: authorId,
+                            replyTarget: n < 100 ? noteId(n + 1) : null,
+                        });
+                    });
+                repository.getByApId.mockImplementation(async (id: URL) =>
+                    storedAncestorId !== null &&
+                    id.href === storedAncestorApId.href
+                        ? { id: storedAncestorId, threadRoot: null }
+                        : null,
+                );
+                const saved: Post[] = [];
+                repository.save.mockImplementation(async (post: Post) => {
+                    saved.push(post);
+                    Object.assign(post, { id: saved.length });
+                });
+
+                const result = await service.getByApId(noteId(0));
+                if (isError(result)) {
+                    throw new Error('Expected the reply to be imported');
+                }
+
+                expect(lookupObject).toHaveBeenCalledTimes(
+                    MAX_FETCHED_ANCESTORS + 1,
+                );
+                expect(saved.map((post) => post.apId)).toEqual(
+                    Array.from({ length: MAX_FETCHED_ANCESTORS + 1 }, (_, i) =>
+                        noteId(MAX_FETCHED_ANCESTORS - i),
+                    ),
+                );
+                expect(saved[0].inReplyTo).toBe(storedAncestorId);
+                expect(getValue(result).inReplyTo).toBe(
+                    saved[MAX_FETCHED_ANCESTORS - 1].id,
+                );
+            },
+        );
 
         it('does not fetch tags that are not embedded in the post', async () => {
             const documentLoader = vi.fn();
