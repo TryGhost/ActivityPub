@@ -61,6 +61,8 @@ type UpdateInteractionCountsError =
 
 export const MAX_TAGS_PER_POST = 50;
 
+export const MAX_FETCHED_ANCESTORS = 20;
+
 export class PostService {
     constructor(
         private readonly postRepository: KnexPostRepository,
@@ -177,14 +179,22 @@ export class PostService {
     /**
      * Get a post by its ActivityPub ID.
      * TODO: Update to use error objects instead of string literals - @see ADR-0005
+     *
+     * @param depth Number of replies followed to reach this post, set only
+     * when fetching the ancestors of a reply
      */
-    async getByApId(id: URL): Promise<Result<Post, GetByApIdError>> {
+    async getByApId(id: URL, depth = 0): Promise<Result<Post, GetByApIdError>> {
         const post = await this.postRepository.getByApId(id);
         // Return the stored post as-is. Sensitive/content-warning (like
         // content and attachments) are classified at first ingest and not
         // refreshed from later remote Updates.
         if (post) {
             return ok(post);
+        }
+
+        // The reply that led here is stored without a parent
+        if (depth > MAX_FETCHED_ANCESTORS) {
+            return error('upstream-error');
         }
 
         const context = this.fedifyContextFactory.getFedifyContext();
@@ -250,7 +260,10 @@ export class PostService {
 
         let inReplyTo = null;
         if (foundObject.replyTargetId) {
-            const found = await this.getByApId(foundObject.replyTargetId);
+            const found = await this.getByApId(
+                foundObject.replyTargetId,
+                depth + 1,
+            );
             if (isError(found)) {
                 const error = getError(found);
                 let errorMessage: string;

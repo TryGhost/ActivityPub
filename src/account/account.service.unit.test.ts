@@ -1107,6 +1107,27 @@ describe('AccountService', () => {
             );
         });
 
+        it('follows a different actor ID only once', async () => {
+            const actorId = (n: number) =>
+                new URL(`https://remote.invalid/actors/${n}`);
+
+            vi.mocked(isActor)
+                .mockReturnValueOnce(true)
+                .mockReturnValueOnce(true);
+            vi.mocked(lookupObject)
+                .mockResolvedValueOnce(new Person({ id: actorId(1) }))
+                .mockResolvedValueOnce(new Person({ id: actorId(2) }));
+            vi.mocked(knexAccountRepository.getByApId).mockResolvedValue(null);
+
+            const result = await accountService.ensureByApId(actorId(0));
+
+            expect(result).toEqual(error('invalid-data'));
+            expect(
+                vi.mocked(lookupObject).mock.calls.map(([id]) => id),
+            ).toEqual([actorId(0), actorId(1)]);
+            expect(knexAccountRepository.save).not.toHaveBeenCalled();
+        });
+
         it('does not hit the network for an account already in the database', async () => {
             const account = {
                 isInternal: false,

@@ -188,7 +188,10 @@ export class AccountService {
         if (actor.id.href !== id.href) {
             // Discovery can resolve a profile URL to its canonical actor ID.
             // Authorization callers already have an ID and cannot switch actors.
-            return exact ? error('invalid-data') : this.ensureByApId(actor.id);
+            // The canonical ID must resolve to itself, so it is followed once.
+            return exact
+                ? error('invalid-data')
+                : this.ensureByApId(actor.id, { exact: true });
         }
 
         let data: ExternalAccountData;
