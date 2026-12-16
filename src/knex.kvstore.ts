@@ -39,13 +39,21 @@ export class KnexKvStore implements KvStore {
         return JSON.stringify(key);
     }
 
+    // The key column's collation ignores case and accents, so the plain
+    // comparison finds the row through the index and the binary one makes
+    // the match exact
+    private whereKey(key: KvKey) {
+        const keyString = this.keyToString(key);
+
+        return this.knex(this.table)
+            .where({ key: keyString })
+            .whereRaw('?? = CAST(? AS BINARY)', ['key', keyString]);
+    }
+
     async get(key: KvKey) {
         const keyInfo = getKeyInfo(key);
         this.logging.debug(`KnexKvStore: Get key ${key}`, keyInfo);
-        const query = {
-            key: this.keyToString(key),
-        };
-        const row = await this.knex(this.table).where(query).first();
+        const row = await this.whereKey(key).first();
         // Fedify distinguishes a missing key (undefined) from a stored null:
         // its KvKeyCache treats null as a cached "key is unavailable" marker
         // and skips fetching the key entirely, so returning null for missing
@@ -61,10 +69,7 @@ export class KnexKvStore implements KvStore {
             );
             // Only delete if still expired - a concurrent set() may have
             // refreshed the row between our read and this delete
-            await this.knex(this.table)
-                .where(query)
-                .where('expires', '<=', now)
-                .del();
+            await this.whereKey(key).where('expires', '<=', now).del();
             return undefined;
         }
         if (row.value === null) {
@@ -100,7 +105,17 @@ export class KnexKvStore implements KvStore {
                 ...values,
             })
             .onConflict('key')
-            .merge(['value', 'expires']);
+            // A row stored under another spelling of the key keeps its value
+            .merge({
+                value: this.knex.raw(
+                    'IF(?? = CAST(VALUES(??) AS BINARY), VALUES(??), ??)',
+                    ['key', 'key', 'value', 'value'],
+                ),
+                expires: this.knex.raw(
+                    'IF(?? = CAST(VALUES(??) AS BINARY), VALUES(??), ??)',
+                    ['key', 'key', 'expires', 'expires'],
+                ),
+            });
 
         this.writesSinceLastCleanup++;
 
@@ -117,11 +132,7 @@ export class KnexKvStore implements KvStore {
 
     async delete(key: KvKey) {
         this.logging.debug(`KnexKvStore: Delete key ${key}`, getKeyInfo(key));
-        await this.knex(this.table)
-            .where({
-                key: this.keyToString(key),
-            })
-            .del();
+        await this.whereKey(key).del();
     }
 
     // Required by KvStore in Fedify v2 but unused for our config: the only

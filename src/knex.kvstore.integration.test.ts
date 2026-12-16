@@ -1,5 +1,6 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import type { KvKey } from '@fedify/fedify';
 import { getLogger } from '@logtape/logtape';
 import type { Knex } from 'knex';
 
@@ -57,6 +58,93 @@ describe('KnexKvStore', () => {
             const actual = await store.get(['nullvalue']);
             expect(actual).toBeNull();
         }
+    });
+
+    describe('Keys that only differ by case or accents', () => {
+        const key: KvKey = ['exact-key', 'https://bravo.example/users/index'];
+
+        const lookalikeKeys: { difference: string; lookalikeKey: KvKey }[] = [
+            {
+                difference: 'accents',
+                lookalikeKey: [
+                    'exact-key',
+                    'https://brävo.example/users/index',
+                ],
+            },
+            {
+                difference: 'case',
+                lookalikeKey: [
+                    'exact-key',
+                    'https://BRAVO.example/users/index',
+                ],
+            },
+        ];
+
+        beforeEach(async () => {
+            // The column's collation matches every look-alike of the key
+            await client('key_value')
+                .where({ key: JSON.stringify(key) })
+                .del();
+        });
+
+        it.each(lookalikeKeys)(
+            'Does not read a value that was set using a key that differs by $difference',
+            async ({ lookalikeKey }) => {
+                const store = KnexKvStore.create(client, 'key_value', logger);
+
+                await store.set(lookalikeKey, { set: 'using the lookalike' });
+
+                expect(await store.get(key)).toBeUndefined();
+                expect(await store.get(lookalikeKey)).toEqual({
+                    set: 'using the lookalike',
+                });
+            },
+        );
+
+        it.each(lookalikeKeys)(
+            'Does not replace the value of a key that differs by $difference',
+            async ({ lookalikeKey }) => {
+                const store = KnexKvStore.create(client, 'key_value', logger);
+
+                await store.set(key, { set: 'using the key' });
+                await store.set(lookalikeKey, { set: 'using the lookalike' });
+
+                expect(await store.get(key)).toEqual({ set: 'using the key' });
+            },
+        );
+
+        it.each(lookalikeKeys)(
+            'Does not delete the value of a key that differs by $difference',
+            async ({ lookalikeKey }) => {
+                const store = KnexKvStore.create(client, 'key_value', logger);
+
+                await store.set(key, { set: 'using the key' });
+                await store.delete(lookalikeKey);
+
+                expect(await store.get(key)).toEqual({ set: 'using the key' });
+            },
+        );
+
+        it.each(lookalikeKeys)(
+            'Does not delete the expired value of a key that differs by $difference',
+            async ({ lookalikeKey }) => {
+                const store = KnexKvStore.create(client, 'key_value', logger);
+
+                await client('key_value').insert({
+                    key: JSON.stringify(key),
+                    value: JSON.stringify({ stale: 'data' }),
+                    expires: new Date(Date.now() - 1000),
+                });
+
+                expect(await store.get(lookalikeKey)).toBeUndefined();
+
+                const row = await client('key_value')
+                    .where({ key: JSON.stringify(key) })
+                    .first();
+
+                expect(row).toBeDefined();
+            },
+        );
     });
 
     it('Can store boolean values', async () => {
