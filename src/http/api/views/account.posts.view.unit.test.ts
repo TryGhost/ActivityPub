@@ -131,7 +131,7 @@ describe('Account Posts View', () => {
                 },
             });
 
-            expect(result.featureImageUrl).toEqual(image);
+            expect(result.featureImageUrl).toBe(image.url);
             expect(result.attachments).toEqual([image]);
         });
 

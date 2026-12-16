@@ -928,7 +928,7 @@ export class AccountPostsView {
                 : null,
             content: object.content || '',
             url: webUrl(object.url) ?? '',
-            featureImageUrl: hasWebUrl(object.image) ? object.image : null,
+            featureImageUrl: webUrl(object.image?.url ?? object.image),
             publishedAt: new Date(object.published || ''),
             likeCount: object.likeCount || 0,
             likedByMe: object.liked || false,
