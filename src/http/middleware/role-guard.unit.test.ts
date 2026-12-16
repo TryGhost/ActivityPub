@@ -455,6 +455,21 @@ describe('createRoleMiddleware', () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it('stops retrying fetching the key set once the time limit is reached', async () => {
+        const timeout = new AbortController();
+        vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+        fetchMock.mockImplementation(async () => {
+            timeout.abort(new DOMException('Timed out', 'TimeoutError'));
+
+            throw new Error('network error');
+        });
+
+        const res = await request(signToken(oldKey));
+
+        expect(res.status).toBe(401);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     describe('when the site redirects the key set to a non-public address', () => {
         const NON_PUBLIC_JWKS_URL = 'http://10.0.0.1/jwks.json';
         let requested: string[];
