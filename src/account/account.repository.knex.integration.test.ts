@@ -971,41 +971,56 @@ describe('KnexAccountRepository', () => {
         expect(fetched).toBeNull();
     });
 
-    it('resolves a custom WebFinger host by stable actor username', async () => {
-        const site = await fixtureManager.createSite('blog.example.com');
-        const draftData = await createInternalAccountDraftData({
-            host: new URL(`https://${site.host}`),
-            username: 'index',
-            name: 'Test',
-            bio: null,
-            url: new URL(`https://${site.host}`),
-            avatarUrl: null,
-            bannerImageUrl: null,
-            customFields: null,
-        });
+    it('resolves a custom WebFinger host only by username', async () => {
+        const createAccount = async (siteHost: string, username: string) => {
+            const site = await fixtureManager.createSite(siteHost);
+            const draftData = await createInternalAccountDraftData({
+                host: new URL(`https://${site.host}`),
+                username: 'index',
+                name: 'Test',
+                bio: null,
+                url: new URL(`https://${site.host}`),
+                avatarUrl: null,
+                bannerImageUrl: null,
+                customFields: null,
+            });
 
-        const account = await accountRepository.create(
-            AccountEntity.draft(draftData),
-        );
-        const updated = account
-            .setWebfingerHost('example.com')
-            .updateProfile({ username: 'alice' });
+            const account = await accountRepository.create(
+                AccountEntity.draft(draftData),
+            );
+            const updated = account
+                .setWebfingerHost('example.com')
+                .updateProfile({ username });
 
-        await accountRepository.save(updated);
-        await accountRepository.updateWebfingerHost(
-            updated.id,
-            updated.webfingerHost,
-        );
+            await accountRepository.save(updated);
+            await accountRepository.updateWebfingerHost(
+                updated.id,
+                updated.webfingerHost,
+            );
 
-        const fetched = await accountRepository.getByWebfingerHandle(
+            return updated;
+        };
+
+        const alice = await createAccount('alice.example.com', 'alice');
+
+        expect(alice.apId.pathname.endsWith('/index')).toBe(true);
+        await expect(
+            accountRepository.getByWebfingerHandle('index', 'example.com'),
+        ).resolves.toBeNull();
+
+        const index = await createAccount('blog.example.com', 'index');
+
+        const fetchedIndex = await accountRepository.getByWebfingerHandle(
             'index',
             'example.com',
         );
+        const fetchedAlice = await accountRepository.getByWebfingerHandle(
+            'alice',
+            'example.com',
+        );
 
-        expect(fetched?.id).toBe(account.id);
-        expect(fetched?.username).toBe('alice');
-        expect(fetched?.apId.pathname.endsWith('/index')).toBe(true);
-        expect(fetched?.webfingerHost).toBe('example.com');
+        expect(fetchedIndex?.id).toBe(index.id);
+        expect(fetchedAlice?.id).toBe(alice.id);
     });
 
     it('Can create an account entity from a database row', async () => {
