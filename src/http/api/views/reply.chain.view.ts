@@ -4,7 +4,7 @@ import z from 'zod';
 import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import { error, ok, type Result } from '@/core/result';
 import { normalizePlainText, sanitizeHtmlForInline } from '@/helpers/html';
-import { webUrl } from '@/http/api/helpers/web-url';
+import { hasWebUrl, webUrl } from '@/http/api/helpers/web-url';
 import type { PostDTO } from '@/http/api/types';
 import { PostType } from '@/post/post.entity';
 
@@ -111,7 +111,7 @@ export class ReplyChainView {
                     ),
                     name: result.author_name ?? '',
                     url: webUrl(result.author_url) ?? '',
-                    avatarUrl: result.author_avatar_url ?? '',
+                    avatarUrl: webUrl(result.author_avatar_url) ?? '',
                     followedByMe: false,
                 },
                 authoredByMe: result.author_id === contextAccountId,
@@ -132,19 +132,21 @@ export class ReplyChainView {
             contentWarning: result.post_content_warning ?? null,
             content: sanitize(result.post_content ?? ''),
             url: webUrl(result.post_url) ?? '',
-            featureImageUrl: result.post_image_url ?? null,
+            featureImageUrl: webUrl(result.post_image_url),
             publishedAt: result.post_published_at,
             likeCount: result.post_like_count,
             likedByMe: result.post_liked_by_current_user === 1,
             replyCount: result.post_reply_count,
             readingTimeMinutes: result.post_reading_time_minutes,
             attachments: result.post_attachments
-                ? result.post_attachments.map((attachment) => ({
-                      type: attachment.type ?? '',
-                      mediaType: attachment.mediaType ?? '',
-                      name: attachment.name ?? '',
-                      url: attachment.url,
-                  }))
+                ? result.post_attachments
+                      .filter(hasWebUrl)
+                      .map((attachment) => ({
+                          type: attachment.type ?? '',
+                          mediaType: attachment.mediaType ?? '',
+                          name: attachment.name ?? '',
+                          url: attachment.url,
+                      }))
                 : [],
             author: {
                 id: result.author_id.toString(),
@@ -158,7 +160,7 @@ export class ReplyChainView {
                 ),
                 name: result.author_name ?? '',
                 url: webUrl(result.author_url) ?? '',
-                avatarUrl: result.author_avatar_url ?? '',
+                avatarUrl: webUrl(result.author_avatar_url) ?? '',
                 followedByMe: result.author_followed_by_user === 1,
             },
             authoredByMe: result.author_id === contextAccountId,

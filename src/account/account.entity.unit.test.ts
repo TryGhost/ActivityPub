@@ -45,6 +45,36 @@ describe('AccountEntity', () => {
         expect(account.url).toEqual(data.apId);
     });
 
+    it('drops non-HTTP avatar and banner URLs', async () => {
+        const data = await createExternalAccountDraftData({
+            username: 'alice',
+            name: 'Alice',
+            bio: null,
+            avatarUrl: new URL('urn:example:avatar'),
+            bannerImageUrl: new URL('urn:example:banner'),
+            customFields: null,
+            apFollowers: null,
+            apInbox: null,
+            apId: new URL('https://example.test/users/alice'),
+            url: null,
+        });
+        const draft = AccountEntity.draft(data);
+
+        expect(draft.avatarUrl).toBeNull();
+        expect(draft.bannerImageUrl).toBeNull();
+
+        const account = AccountEntity.create({ ...draft, id: 1 });
+        const updated = account.updateProfile({
+            avatarUrl: new URL('urn:example:avatar'),
+            bannerImageUrl: new URL('https://example.test/banner.png'),
+        });
+
+        expect(updated.avatarUrl).toBeNull();
+        expect(updated.bannerImageUrl?.href).toBe(
+            'https://example.test/banner.png',
+        );
+    });
+
     it('Uses the apId if the url is missing', async () => {
         const account = await createTestInternalAccount(1, {
             host: new URL('http://foobar.com'),

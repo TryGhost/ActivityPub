@@ -13,6 +13,7 @@ import type { Account } from '@/account/account.entity';
 import { getAccountHandle } from '@/account/utils';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { error, getValue, isError, ok, type Result } from '@/core/result';
+import { webUrl } from '@/http/api/helpers/web-url';
 import type { MinimalAccountDTO } from '@/http/api/types';
 import { isAccountDomainBlocked } from '@/moderation/domain-blocks';
 import type { ModerationService } from '@/moderation/moderation.service';
@@ -137,7 +138,7 @@ export class AccountFollowsView {
                     result.webfinger_host ?? apIdUrl.host,
                     result.username,
                 ),
-                avatarUrl: result.avatar_url || '',
+                avatarUrl: webUrl(result.avatar_url) ?? '',
                 isFollowing: !!result.followed_by_me,
                 followedByMe: !!result.followed_by_me,
                 blockedByMe: !!result.blocked_by_me,
@@ -388,7 +389,7 @@ export class AccountFollowsView {
                             followeeAccount.webfinger_host ?? apIdUrl.host,
                             followeeAccount.username,
                         ),
-                        avatarUrl: followeeAccount.avatar_url || '',
+                        avatarUrl: webUrl(followeeAccount.avatar_url) ?? '',
                         isFollowing: !!followeeAccount.followed_by_me,
                         followedByMe: !!followeeAccount.followed_by_me,
                         blockedByMe: !!followeeAccount.blocked_by_me,
@@ -429,7 +430,7 @@ export class AccountFollowsView {
                             followsActorId.host,
                             followsActor.preferredUsername,
                         ),
-                        avatarUrl: followsActor.icon.url,
+                        avatarUrl: webUrl(followsActor.icon.url) ?? '',
                         isFollowing: false,
                         followedByMe: false,
                         blockedByMe: false,

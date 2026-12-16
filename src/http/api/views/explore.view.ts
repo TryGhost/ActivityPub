@@ -92,7 +92,7 @@ export class ExploreView {
             id: result.ap_id, // Note: we expose the ActivityPub ID as identifier to the client, instead of the internal ID
             name: result.name || '',
             handle: getAccountHandle(result.domain, result.username),
-            avatarUrl: result.avatar_url || null,
+            avatarUrl: webUrl(result.avatar_url),
             bio: sanitizeProfileHtml(result.bio || ''),
             url: webUrl(result.url),
             followedByMe: result.followed_by_me === 1,

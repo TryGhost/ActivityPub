@@ -6,7 +6,7 @@ import { getAccountHandle, getStoredAccountHandleHost } from '@/account/utils';
 import type { FedifyContextFactory } from '@/activitypub/fedify-context.factory';
 import { error, getValue, isError, ok, type Result } from '@/core/result';
 import { normalizePlainText, sanitizeHtmlForInline } from '@/helpers/html';
-import { webUrl } from '@/http/api/helpers/web-url';
+import { hasWebUrl, webUrl } from '@/http/api/helpers/web-url';
 import type { PostDTO } from '@/http/api/types';
 import { ContentPreparer } from '@/post/content';
 import {
@@ -799,19 +799,21 @@ export class AccountPostsView {
             contentWarning: result.post_content_warning ?? null,
             content: sanitizeHtmlForInline(result.post_content ?? ''),
             url: webUrl(result.post_url) ?? '',
-            featureImageUrl: result.post_image_url ?? null,
+            featureImageUrl: webUrl(result.post_image_url),
             publishedAt: result.post_published_at,
             likeCount: result.post_like_count,
             likedByMe: result.post_liked_by_current_user === 1,
             replyCount: result.post_reply_count,
             readingTimeMinutes: result.post_reading_time_minutes,
             attachments: result.post_attachments
-                ? result.post_attachments.map((attachment) => ({
-                      type: attachment.type ?? '',
-                      mediaType: attachment.mediaType ?? '',
-                      name: attachment.name ?? '',
-                      url: attachment.url,
-                  }))
+                ? result.post_attachments
+                      .filter(hasWebUrl)
+                      .map((attachment) => ({
+                          type: attachment.type ?? '',
+                          mediaType: attachment.mediaType ?? '',
+                          name: attachment.name ?? '',
+                          url: attachment.url,
+                      }))
                 : [],
             author: {
                 id: result.author_id.toString(),
@@ -825,7 +827,7 @@ export class AccountPostsView {
                 ),
                 name: result.author_name ?? '',
                 url: webUrl(result.author_url) ?? '',
-                avatarUrl: result.author_avatar_url ?? '',
+                avatarUrl: webUrl(result.author_avatar_url) ?? '',
                 followedByMe: result.author_followed_by_current_user === 1,
             },
             authoredByMe: result.author_id === contextAccountId,
@@ -844,7 +846,7 @@ export class AccountPostsView {
                       ),
                       name: result.reposter_name ?? '',
                       url: webUrl(result.reposter_url) ?? '',
-                      avatarUrl: result.reposter_avatar_url ?? '',
+                      avatarUrl: webUrl(result.reposter_avatar_url) ?? '',
                       followedByMe:
                           result.reposter_followed_by_current_user === 1,
                   }
@@ -926,13 +928,13 @@ export class AccountPostsView {
                 : null,
             content: object.content || '',
             url: webUrl(object.url) ?? '',
-            featureImageUrl: object.image || null,
+            featureImageUrl: hasWebUrl(object.image) ? object.image : null,
             publishedAt: new Date(object.published || ''),
             likeCount: object.likeCount || 0,
             likedByMe: object.liked || false,
             replyCount: object.replyCount || 0,
             readingTimeMinutes: 0,
-            attachments: object.attachment || [],
+            attachments: [object.attachment ?? []].flat().filter(hasWebUrl),
             author: {
                 id: attributedTo.id,
                 handle: getAccountHandle(
@@ -941,7 +943,7 @@ export class AccountPostsView {
                 ),
                 name: attributedTo.name || '',
                 url: webUrl(attributedTo.id) ?? '',
-                avatarUrl: attributedTo.icon?.url || '',
+                avatarUrl: webUrl(attributedTo.icon?.url) ?? '',
                 followedByMe: attributedTo.followedByMe || false,
             },
             authoredByMe: object.authored || false,
@@ -957,7 +959,7 @@ export class AccountPostsView {
                           ),
                           name: actor.name || '',
                           url: webUrl(actor.id) ?? '',
-                          avatarUrl: actor.icon?.url || '',
+                          avatarUrl: webUrl(actor.icon?.url) ?? '',
                           followedByMe: actor.followedByMe || false,
                       }
                     : null,

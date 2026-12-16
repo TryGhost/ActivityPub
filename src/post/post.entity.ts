@@ -194,6 +194,7 @@ export class Post extends BaseEntity {
     private _sensitive: boolean;
     private _contentWarning: PostContentWarning | null;
     private _imageUrl: URL | null;
+    public readonly attachments: PostAttachment[];
     private _metadata: Metadata | null;
     public readonly mentions: MentionedAccount[] = [];
 
@@ -217,7 +218,7 @@ export class Post extends BaseEntity {
         public readonly inReplyTo: number | null = null,
         public readonly threadRoot: number | null = null,
         private readonly _readingTimeMinutes: number | null = null,
-        public readonly attachments: PostAttachment[] = [],
+        attachments: PostAttachment[] = [],
         apId: URL | null = null,
         _deleted = false,
         public readonly updatedAt: Date | null = null,
@@ -246,7 +247,8 @@ export class Post extends BaseEntity {
         this._contentWarning = contentWarning;
         this._content =
             content !== null ? sanitizeHtmlForStorage(content) : null;
-        this._imageUrl = imageUrl;
+        this._imageUrl = parseHttpURL(imageUrl);
+        this.attachments = attachments.filter(({ url }) => parseHttpURL(url));
         this._metadata = metadata;
         if (_deleted) {
             this.deleted = true;
@@ -319,7 +321,7 @@ export class Post extends BaseEntity {
             : null;
         this._excerpt = params.excerpt;
         this._summary = params.summary;
-        this._imageUrl = params.imageUrl;
+        this._imageUrl = parseHttpURL(params.imageUrl);
         this._url = parseHttpURL(params.url) ?? this.apId;
         this._metadata = params.metadata;
     }

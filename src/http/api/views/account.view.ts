@@ -12,6 +12,7 @@ import { getError, getValue, isError } from '@/core/result';
 import { parseHttpURL } from '@/core/url';
 import { getAttachments, getHandle } from '@/helpers/activitypub/actor';
 import { sanitizeProfileHtml } from '@/helpers/html';
+import { webUrl } from '@/http/api/helpers/web-url';
 import type { AccountDTO, AccountDTOWithBluesky } from '@/http/api/types';
 import {
     type DomainHandle,
@@ -288,8 +289,8 @@ export class AccountView {
             handle,
             bio: sanitizeProfileHtml(actor.summary?.toString() || ''),
             url: parseHttpURL(actor.url?.toString())?.href ?? '',
-            avatarUrl: icon?.url?.toString() || '',
-            bannerImageUrl: image?.url?.toString() || '',
+            avatarUrl: webUrl(icon?.url?.toString()) ?? '',
+            bannerImageUrl: webUrl(image?.url?.toString()) ?? '',
             customFields: sanitizeCustomFields(
                 Object.fromEntries(
                     (await getAttachments(actor)).map((attachment) => [
@@ -329,8 +330,8 @@ export class AccountView {
             ),
             bio: sanitizeProfileHtml(accountData.bio || ''),
             url: parseHttpURL(accountData.url)?.href ?? null,
-            avatarUrl: accountData.avatar_url || '',
-            bannerImageUrl: accountData.banner_image_url || '',
+            avatarUrl: webUrl(accountData.avatar_url) ?? '',
+            bannerImageUrl: webUrl(accountData.banner_image_url) ?? '',
             customFields: sanitizeCustomFields(accountData.custom_fields),
             postCount:
                 (accountData.post_count ?? 0) + (accountData.repost_count ?? 0),
