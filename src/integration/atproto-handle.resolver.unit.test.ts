@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveTxt } from 'node:dns/promises';
 
-import { UrlError, validatePublicUrl } from '@fedify/vocab-runtime';
 import type { Logger } from '@logtape/logtape';
 
 import {
@@ -15,13 +14,9 @@ import {
 import { MAX_REDIRECTS } from '@/helpers/public-fetch';
 import { AtprotoHandleResolver } from '@/integration/atproto-handle.resolver';
 
-vi.mock('node:dns/promises', () => ({
+vi.mock('node:dns/promises', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('node:dns/promises')>()),
     resolveTxt: vi.fn(),
-}));
-
-vi.mock('@fedify/vocab-runtime', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@fedify/vocab-runtime')>()),
-    validatePublicUrl: vi.fn(),
 }));
 
 function dnsError(code: string) {
@@ -38,13 +33,11 @@ describe('AtprotoHandleResolver', () => {
         } as unknown as Logger);
 
         vi.stubGlobal('fetch', vi.fn());
-        vi.mocked(validatePublicUrl).mockResolvedValue(undefined);
     });
 
     afterEach(() => {
         vi.unstubAllGlobals();
         vi.mocked(resolveTxt).mockReset();
-        vi.mocked(validatePublicUrl).mockReset();
     });
 
     describe('resolveDns', () => {
@@ -154,9 +147,6 @@ describe('AtprotoHandleResolver', () => {
                 'https://example.com/.well-known/atproto-did',
                 'https://www.example.com/.well-known/atproto-did',
             ]);
-            expect(validatePublicUrl).toHaveBeenCalledWith(
-                'https://www.example.com/.well-known/atproto-did',
-            );
         });
 
         it('asks for the DID that would be served, on every hop, when checking', async () => {
@@ -207,49 +197,33 @@ describe('AtprotoHandleResolver', () => {
             vi.mocked(fetch).mockResolvedValueOnce(
                 redirect('https://169.254.169.254/latest/meta-data'),
             );
-            vi.mocked(validatePublicUrl).mockImplementation(async (url) => {
-                if (url.includes('169.254.169.254')) {
-                    throw new UrlError('Invalid or private address');
-                }
-            });
 
             expect(await resolver.resolveHttps('example.com')).toBeNull();
             expect(fetch).toHaveBeenCalledTimes(1);
         });
 
-        it('does not request a domain that resolves to a private address', async () => {
-            vi.mocked(validatePublicUrl).mockRejectedValue(
-                new UrlError('Invalid or private address'),
-            );
-
-            expect(await resolver.resolveHttps('internal.example')).toBeNull();
-            expect(fetch).not.toHaveBeenCalled();
-        });
-
         it('allows private addresses in local environments when configured to', async () => {
             vi.stubEnv('NODE_ENV', 'testing');
             vi.stubEnv('ALLOW_PRIVATE_ADDRESS', 'true');
-            vi.mocked(fetch).mockResolvedValue(
-                new Response('did:plc:abc123', { status: 200 }),
-            );
+            vi.mocked(fetch)
+                .mockResolvedValueOnce(redirect('https://10.0.0.1/'))
+                .mockResolvedValueOnce(
+                    new Response('did:plc:abc123', { status: 200 }),
+                );
 
             expect(await resolver.resolveHttps('example.com')).toBe(
                 'did:plc:abc123',
             );
-            expect(validatePublicUrl).not.toHaveBeenCalled();
         });
 
         it('does not allow private addresses in production even when configured to', async () => {
             vi.stubEnv('ALLOW_PRIVATE_ADDRESS', 'true');
-            vi.mocked(fetch).mockResolvedValue(
-                new Response('did:plc:abc123', { status: 200 }),
+            vi.mocked(fetch).mockResolvedValueOnce(
+                redirect('https://10.0.0.1/'),
             );
 
-            await resolver.resolveHttps('example.com');
-
-            expect(validatePublicUrl).toHaveBeenCalledWith(
-                'https://example.com/.well-known/atproto-did',
-            );
+            expect(await resolver.resolveHttps('example.com')).toBeNull();
+            expect(fetch).toHaveBeenCalledTimes(1);
         });
 
         it('gives up after too many redirects', async () => {

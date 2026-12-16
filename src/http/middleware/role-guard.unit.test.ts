@@ -16,7 +16,6 @@ import type {
     KvStoreListEntry,
     KvStoreSetOptions,
 } from '@fedify/fedify';
-import { UrlError, validatePublicUrl } from '@fedify/vocab-runtime';
 import type { Logger } from '@logtape/logtape';
 import { Hono } from 'hono';
 import jwt from 'jsonwebtoken';
@@ -25,15 +24,6 @@ import type { HonoContextVariables } from '@/app';
 import { MAX_RESPONSE_SIZE } from '@/helpers/public-fetch';
 import { createRoleMiddleware, type JWK } from '@/http/middleware/role-guard';
 import { redirectingFetch } from '@/test/redirecting-fetch';
-
-vi.mock('@fedify/vocab-runtime', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@fedify/vocab-runtime')>()),
-    validatePublicUrl: vi.fn(async (url: string) => {
-        if (new URL(url).hostname === '10.0.0.1') {
-            throw new UrlError(`Invalid or private address: ${url}`);
-        }
-    }),
-}));
 
 type TestKey = {
     kid: string;
@@ -465,6 +455,21 @@ describe('createRoleMiddleware', () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it('stops retrying fetching the key set once the time limit is reached', async () => {
+        const timeout = new AbortController();
+        vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+        fetchMock.mockImplementation(async () => {
+            timeout.abort(new DOMException('Timed out', 'TimeoutError'));
+
+            throw new Error('network error');
+        });
+
+        const res = await request(signToken(oldKey));
+
+        expect(res.status).toBe(401);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     describe('when the site redirects the key set to a non-public address', () => {
         const NON_PUBLIC_JWKS_URL = 'http://10.0.0.1/jwks.json';
         let requested: string[];
@@ -491,7 +496,6 @@ describe('createRoleMiddleware', () => {
 
             expect(res.status).toBe(401);
             expect(requested).not.toContain(NON_PUBLIC_JWKS_URL);
-            expect(validatePublicUrl).toHaveBeenCalledWith(NON_PUBLIC_JWKS_URL);
         });
     });
 

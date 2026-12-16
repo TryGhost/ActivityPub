@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import dnsCallback from 'node:dns';
-import dns from 'node:dns/promises';
+import { Resolver } from 'node:dns/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -29,6 +29,18 @@ vi.mock('@fedify/vocab-runtime', async (importOriginal) => {
 const PUBLIC_URL = 'https://1.1.1.1/ghost/.well-known/jwks.json';
 const OTHER_PUBLIC_URL = 'https://8.8.8.8/jwks.json';
 const NON_PUBLIC_URL = 'http://10.0.0.2/';
+
+function dnsError(code: string) {
+    return Object.assign(new Error(code), { code });
+}
+
+function resolveTo(
+    v4: () => Promise<string[]>,
+    v6: () => Promise<string[]> = () => Promise.reject(dnsError('ENODATA')),
+) {
+    vi.spyOn(Resolver.prototype, 'resolve4').mockImplementation(v4);
+    vi.spyOn(Resolver.prototype, 'resolve6').mockImplementation(v6);
+}
 
 function redirect(location: string, status = 302) {
     return new Response(null, { status, headers: { location } });
@@ -240,16 +252,34 @@ describe('fetchPublic', () => {
         expect(signal?.aborted).toBe(true);
     });
 
-    it('stops waiting for the address check once the time limit is reached', async () => {
+    it('stops waiting for the address lookup once the time limit is reached', async () => {
+        vi.unstubAllGlobals();
+
         const timeout = new AbortController();
         vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
-        vi.spyOn(dns, 'lookup').mockReturnValue(new Promise(() => {}));
+        resolveTo(
+            () => new Promise(() => {}),
+            () => new Promise(() => {}),
+        );
 
-        const result = fetchPublic('https://site.example/');
+        const result = fetchPublic('https://stalled.example/');
         timeout.abort(new DOMException('Timed out', 'TimeoutError'));
 
         await expect(result).rejects.toThrow('Timed out');
-        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['ENODATA', 'ENOTFOUND'],
+        ['ENOTFOUND', 'ENOTFOUND'],
+        ['ESERVFAIL', 'EAI_AGAIN'],
+        ['ECONNREFUSED', 'EAI_AGAIN'],
+    ])('reports a failed lookup (%s) as %s', async (resolverCode, code) => {
+        vi.unstubAllGlobals();
+        resolveTo(() => Promise.reject(dnsError(resolverCode)));
+
+        await expect(
+            fetchPublic(`https://${resolverCode.toLowerCase()}.example/`),
+        ).rejects.toMatchObject({ cause: { code } });
     });
 
     describe('when connecting', () => {
@@ -273,19 +303,8 @@ describe('fetchPublic', () => {
             const { port } = server.address() as AddressInfo;
             url = `http://site.example:${port}/`;
 
-            // `fetchPublic` uses the first lookup for the URL and the second
-            // for the connection
-            vi.spyOn(dns, 'lookup').mockResolvedValue([
-                { address: '1.1.1.1', family: 4 },
-            ] as never);
-            vi.spyOn(dnsCallback, 'lookup').mockImplementation(((
-                _hostname: string,
-                _options: unknown,
-                callback: (err: null, addresses: object[]) => void,
-            ) =>
-                callback(null, [
-                    { address: '127.0.0.1', family: 4 },
-                ])) as never);
+            vi.spyOn(dnsCallback, 'lookup');
+            resolveTo(() => Promise.resolve(['127.0.0.1']));
         });
 
         afterEach(async () => {
@@ -307,6 +326,7 @@ describe('fetchPublic', () => {
 
             expect(await response.text()).toBe('ok');
             expect(requests).toBe(1);
+            expect(dnsCallback.lookup).not.toHaveBeenCalled();
         });
     });
 

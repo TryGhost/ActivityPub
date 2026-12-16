@@ -15,7 +15,11 @@ import {
     type Result,
 } from '@/core/result';
 import { isLocalEnvironment } from '@/helpers/environment';
-import { fetchPublic, ResponseTooLargeError } from '@/helpers/public-fetch';
+import {
+    fetchPublic,
+    ResponseTooLargeError,
+    TIMEOUT_MS,
+} from '@/helpers/public-fetch';
 
 export enum GhostRole {
     Anonymous = 'Anonymous',
@@ -111,12 +115,15 @@ async function fetchKeySet(
     keySetTtl: Temporal.Duration,
     bypassCache: boolean,
     retries = 5,
+    /** Shared by every attempt */
+    signal = AbortSignal.timeout(TIMEOUT_MS),
 ): Promise<KeySet | null> {
     try {
         const jwksResponse = await fetchPublic(jwksURL, {
             // Ask any caches in front of the site (i.e. a CDN) for a fresh
             // copy when we're looking for a key the cached copy may not have
             headers: bypassCache ? { 'Cache-Control': 'no-cache' } : {},
+            signal,
         });
 
         if (!jwksResponse.ok) {
@@ -147,6 +154,7 @@ async function fetchKeySet(
     } catch (err) {
         if (
             retries === 0 ||
+            signal.aborted ||
             err instanceof ResponseTooLargeError ||
             (err instanceof Error && err.name === 'TimeoutError')
         ) {
@@ -160,6 +168,7 @@ async function fetchKeySet(
             keySetTtl,
             bypassCache,
             retries - 1,
+            signal,
         );
     }
 }
