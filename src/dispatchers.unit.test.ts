@@ -215,8 +215,8 @@ describe('dispatchers', () => {
             expect(
                 mockPostServiceForOutbox.getOutboxForAccount,
             ).toHaveBeenCalledWith(1, cursor, ACTIVITYPUB_COLLECTION_PAGE_SIZE);
-            expect(result.items).toBeDefined();
-            expect(result.nextCursor).toBe(nextCursor);
+            expect(result?.items).toBeDefined();
+            expect(result?.nextCursor).toBe(nextCursor);
         });
 
         it('throws error when site not found', async () => {
@@ -294,7 +294,7 @@ describe('dispatchers', () => {
 
             const result = await dispatcher(outboxCtx, 'test-handle', cursor);
 
-            expect(result.nextCursor).toBeNull();
+            expect(result?.nextCursor).toBeNull();
         });
 
         it('handles empty outbox correctly', async () => {
@@ -321,8 +321,8 @@ describe('dispatchers', () => {
 
             const result = await dispatcher(outboxCtx, 'test-handle', cursor);
 
-            expect(result.items).toEqual([]);
-            expect(result.nextCursor).toBeNull();
+            expect(result?.items).toEqual([]);
+            expect(result?.nextCursor).toBeNull();
         });
 
         it('returns create activity for original posts', async () => {
@@ -363,9 +363,9 @@ describe('dispatchers', () => {
 
             const result = await dispatcher(outboxCtx, 'test-handle', cursor);
 
-            expect(result.items).toHaveLength(1);
+            expect(result?.items).toHaveLength(1);
             // The result should be a Create activity
-            expect(result.items[0]).toBeDefined();
+            expect(result?.items[0]).toBeDefined();
         });
 
         it('returns announce activity for reposts', async () => {
@@ -419,9 +419,9 @@ describe('dispatchers', () => {
 
             const result = await dispatcher(outboxCtx, 'test-handle', cursor);
 
-            expect(result.items).toHaveLength(1);
+            expect(result?.items).toHaveLength(1);
             // The result should be an Announce activity
-            expect(result.items[0]).toBeDefined();
+            expect(result?.items[0]).toBeDefined();
         });
 
         it('returns a create activity naming the parent for replies', async () => {
@@ -470,10 +470,55 @@ describe('dispatchers', () => {
 
             const result = await dispatcher(outboxCtx, 'test-handle', cursor);
 
-            expect(result.items).toHaveLength(1);
-            expect(result.items[0]).toBeInstanceOf(Create);
-            const object = await (result.items[0] as Create).getObject();
+            expect(result?.items).toHaveLength(1);
+            expect(result?.items[0]).toBeInstanceOf(Create);
+            const create = result?.items[0] as Create;
+            const object = await create.getObject();
             expect(object?.replyTargetId).toEqual(parentApId);
+        });
+
+        it.each(['abc', '123', '2026-13-45T00:00:00.000Z'])(
+            'returns null when the cursor is %j',
+            async (invalidCursor) => {
+                const dispatcher = createOutboxDispatcher(
+                    mockPostServiceForOutbox,
+                    mockHostDataContextLoaderForOutbox,
+                );
+
+                const result = await dispatcher(
+                    outboxCtx,
+                    'test-handle',
+                    invalidCursor,
+                );
+
+                expect(result).toBeNull();
+                expect(
+                    mockPostServiceForOutbox.getOutboxForAccount,
+                ).not.toHaveBeenCalled();
+            },
+        );
+
+        it('returns the latest outbox items when there is no cursor', async () => {
+            vi.mocked(
+                mockHostDataContextLoaderForOutbox.loadDataForHost,
+            ).mockResolvedValue(
+                ok({
+                    site: mockSite,
+                    account: mockAccount,
+                }),
+            );
+
+            const dispatcher = createOutboxDispatcher(
+                mockPostServiceForOutbox,
+                mockHostDataContextLoaderForOutbox,
+            );
+
+            const result = await dispatcher(outboxCtx, 'test-handle', null);
+
+            expect(
+                mockPostServiceForOutbox.getOutboxForAccount,
+            ).toHaveBeenCalledWith(1, null, ACTIVITYPUB_COLLECTION_PAGE_SIZE);
+            expect(result?.items).toHaveLength(1);
         });
     });
 
