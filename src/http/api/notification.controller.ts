@@ -71,7 +71,6 @@ export class NotificationController {
                     handle: getAccountHandle(
                         getStoredAccountHandleHost({
                             webfingerHost: result.actor_webfinger_host,
-                            url: result.actor_url,
                             apId: result.actor_ap_id,
                         }),
                         result.actor_username,

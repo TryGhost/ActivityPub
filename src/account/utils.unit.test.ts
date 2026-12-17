@@ -264,44 +264,21 @@ describe('getStoredAccountHandleHost', () => {
         expect(
             getStoredAccountHandleHost({
                 webfingerHost: 'example.com',
-                url: 'https://blog.example.com/',
                 apId: 'https://blog.example.com/users/index',
             }),
         ).toBe('example.com');
     });
 
-    it('falls back to the URL host', () => {
+    it('falls back to the AP ID host', () => {
         expect(
             getStoredAccountHandleHost({
                 webfingerHost: null,
-                url: 'https://example.com/@alice',
-                apId: 'https://ap.example.com/users/alice',
-            }),
-        ).toBe('example.com');
-    });
-
-    it('falls back to the AP ID host when the account has no URL', () => {
-        expect(
-            getStoredAccountHandleHost({
-                webfingerHost: null,
-                url: null,
                 apId: 'https://relay.fedi.buzz/tag/ghost',
             }),
         ).toBe('relay.fedi.buzz');
-    });
-
-    it('falls back to the AP ID host when the URL is empty or invalid', () => {
         expect(
             getStoredAccountHandleHost({
                 webfingerHost: '',
-                url: '',
-                apId: 'https://relay.fedi.buzz/tag/ghost',
-            }),
-        ).toBe('relay.fedi.buzz');
-        expect(
-            getStoredAccountHandleHost({
-                webfingerHost: null,
-                url: 'not a url',
                 apId: 'https://relay.fedi.buzz/tag/ghost',
             }),
         ).toBe('relay.fedi.buzz');
@@ -311,8 +288,13 @@ describe('getStoredAccountHandleHost', () => {
         expect(
             getStoredAccountHandleHost({
                 webfingerHost: null,
-                url: null,
                 apId: null,
+            }),
+        ).toBe('');
+        expect(
+            getStoredAccountHandleHost({
+                webfingerHost: null,
+                apId: 'not a url',
             }),
         ).toBe('');
     });

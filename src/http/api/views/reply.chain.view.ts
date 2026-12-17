@@ -104,7 +104,6 @@ export class ReplyChainView {
                     handle: getAccountHandle(
                         getStoredAccountHandleHost({
                             webfingerHost: result.author_webfinger_host,
-                            url: result.author_url,
                             apId: result.author_ap_id,
                         }),
                         result.author_username,
@@ -153,7 +152,6 @@ export class ReplyChainView {
                 handle: getAccountHandle(
                     getStoredAccountHandleHost({
                         webfingerHost: result.author_webfinger_host,
-                        url: result.author_url,
                         apId: result.author_ap_id,
                     }),
                     result.author_username,
