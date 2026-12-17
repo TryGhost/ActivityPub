@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { lookupObject, Mention, Note } from '@fedify/vocab';
+import { lookupObject, Mention, Note, PUBLIC_COLLECTION } from '@fedify/vocab';
 import type { Logger } from '@logtape/logtape';
 
 import type { Account } from '@/account/account.entity';
@@ -31,7 +31,11 @@ describe('PostService', () => {
             apId: URL,
             isInternal: boolean,
             noteId?: URL,
-            note = new Note({ id: noteId, attribution: apId }),
+            note = new Note({
+                id: noteId,
+                attribution: apId,
+                to: PUBLIC_COLLECTION,
+            }),
         ) {
             const repository = {
                 getByApId: vi.fn().mockResolvedValue(null),
@@ -122,6 +126,7 @@ describe('PostService', () => {
                 new Note({
                     id: objectId,
                     attribution: authorId,
+                    to: PUBLIC_COLLECTION,
                     tags: Array.from(
                         { length: 3 },
                         () => new Mention({ href, name: '@1' }),
@@ -142,6 +147,7 @@ describe('PostService', () => {
                 new Note({
                     id: objectId,
                     attribution: authorId,
+                    to: PUBLIC_COLLECTION,
                     tags: Array.from(
                         { length: MAX_TAGS_PER_POST + 10 },
                         (_, i) =>
@@ -181,6 +187,7 @@ describe('PostService', () => {
                         return new Note({
                             id: noteId(n),
                             attribution: authorId,
+                            to: PUBLIC_COLLECTION,
                             replyTarget: n < 100 ? noteId(n + 1) : null,
                         });
                     });
@@ -228,6 +235,7 @@ describe('PostService', () => {
                         id: objectId.href,
                         type: 'Note',
                         attributedTo: authorId.href,
+                        to: PUBLIC_COLLECTION.href,
                         tag: [
                             'https://tags.example.invalid/1',
                             {
@@ -260,6 +268,7 @@ describe('PostService', () => {
                         id: objectId.href,
                         type: 'Note',
                         attributedTo: authorId.href,
+                        to: PUBLIC_COLLECTION.href,
                         attachment: [
                             'https://attachments.example.invalid/1',
                             {
@@ -292,6 +301,99 @@ describe('PostService', () => {
                     url: new URL('https://posts.example.invalid/1.png'),
                 },
             ]);
+        });
+
+        it.each([
+            ['to', { to: PUBLIC_COLLECTION }],
+            [
+                'cc',
+                {
+                    to: new URL('/users/author/followers', objectId),
+                    cc: PUBLIC_COLLECTION,
+                },
+            ],
+        ] as const)(
+            'saves a post addressed to the public in %s',
+            async (_label, addressing) => {
+                const { service, repository } = setup(
+                    authorId,
+                    false,
+                    objectId,
+                    new Note({
+                        id: objectId,
+                        attribution: authorId,
+                        ...addressing,
+                    }),
+                );
+
+                const result = await service.getByApId(objectId);
+
+                expect(isError(result)).toBe(false);
+                expect(repository.save).toHaveBeenCalledOnce();
+            },
+        );
+
+        it.each([
+            ['followers', { to: new URL('/users/author/followers', objectId) }],
+            [
+                'a mentioned account',
+                {
+                    to: new URL('https://accounts.example.invalid/users/1'),
+                    cc: new URL('/users/author/followers', objectId),
+                },
+            ],
+            ['nobody', {}],
+        ] as const)(
+            'does not save a post addressed to %s',
+            async (_label, addressing) => {
+                const { service, repository } = setup(
+                    authorId,
+                    false,
+                    objectId,
+                    new Note({
+                        id: objectId,
+                        attribution: authorId,
+                        ...addressing,
+                    }),
+                );
+
+                const result = await service.getByApId(objectId);
+
+                expect(repository.save).not.toHaveBeenCalled();
+                expect(result).toEqual(error('not-a-post'));
+            },
+        );
+
+        it('saves a public reply without a parent that is not public', async () => {
+            const parentId = new URL('/notes/parent', objectId);
+            const { service, repository } = setup(authorId, false);
+
+            vi.mocked(lookupObject)
+                .mockReset()
+                .mockImplementation(async (id) =>
+                    id.toString() === parentId.href
+                        ? new Note({
+                              id: parentId,
+                              attribution: authorId,
+                              to: new URL('/users/author/followers', objectId),
+                          })
+                        : new Note({
+                              id: objectId,
+                              attribution: authorId,
+                              to: PUBLIC_COLLECTION,
+                              replyTarget: parentId,
+                          }),
+                );
+
+            const result = await service.getByApId(objectId);
+            if (isError(result)) {
+                throw new Error('Expected the reply to be imported');
+            }
+
+            expect(getValue(result).inReplyTo).toBeNull();
+            expect(repository.save).toHaveBeenCalledExactlyOnceWith(
+                getValue(result),
+            );
         });
     });
 

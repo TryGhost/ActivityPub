@@ -3,6 +3,7 @@ import {
     Mention as FedifyMention,
     lookupObject,
     Note,
+    PUBLIC_COLLECTION,
 } from '@fedify/vocab';
 import type { Logger } from '@logtape/logtape';
 import { mapAsync, uniqBy } from 'es-toolkit/array';
@@ -219,6 +220,14 @@ export class PostService {
             !(foundObject instanceof Note) &&
             !(foundObject instanceof Article)
         ) {
+            return error('not-a-post');
+        }
+
+        const recipients = [...foundObject.toIds, ...foundObject.ccIds].map(
+            (recipient) => recipient.href,
+        );
+
+        if (!recipients.includes(PUBLIC_COLLECTION.href)) {
             return error('not-a-post');
         }
 
