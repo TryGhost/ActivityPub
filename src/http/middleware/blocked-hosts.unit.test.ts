@@ -35,9 +35,9 @@ describe('parseBlockedDomains', () => {
         expect(parseBlockedDomains('')).toEqual([]);
     });
 
-    it('ignores whitespace, case and empty entries', () => {
+    it('ignores whitespace, case, trailing dots and empty entries', () => {
         expect(
-            parseBlockedDomains(' Tunnel.example, ,inspector.example,'),
+            parseBlockedDomains(' Tunnel.example, ,inspector.example.,'),
         ).toEqual(['tunnel.example', 'inspector.example']);
     });
 });

@@ -3,7 +3,7 @@ import type { Context as HonoContext, Next } from 'hono';
 export function parseBlockedDomains(value: string | undefined): string[] {
     return (value ?? '')
         .split(',')
-        .map((domain) => domain.trim().toLowerCase())
+        .map((domain) => domain.trim().toLowerCase().replace(/\.$/, ''))
         .filter((domain) => domain !== '');
 }
 
