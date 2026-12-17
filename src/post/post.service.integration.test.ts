@@ -9,6 +9,7 @@ import {
     lookupObject,
     Mention,
     Note,
+    PUBLIC_COLLECTION,
 } from '@fedify/vocab';
 import type { Logger } from '@logtape/logtape';
 import type { Knex } from 'knex';
@@ -725,6 +726,7 @@ describe('PostService', () => {
                         }),
                     ],
                     attribution: author.apId,
+                    to: PUBLIC_COLLECTION,
                     published: Temporal.Now.instant(),
                 }),
             );
@@ -757,6 +759,7 @@ describe('PostService', () => {
                     content: 'Test sensitive post',
                     sensitive: true,
                     attribution: author.apId,
+                    to: PUBLIC_COLLECTION,
                     published: Temporal.Now.instant(),
                 }),
             );
@@ -787,6 +790,7 @@ describe('PostService', () => {
                     sensitive: true,
                     summary: 'Eye contact',
                     attribution: author.apId,
+                    to: PUBLIC_COLLECTION,
                     published: Temporal.Now.instant(),
                 }),
             );
@@ -818,6 +822,7 @@ describe('PostService', () => {
                     content: 'Test sensitive article',
                     sensitive: true,
                     attribution: author.apId,
+                    to: PUBLIC_COLLECTION,
                     published: Temporal.Now.instant(),
                 }),
             );
@@ -844,6 +849,7 @@ describe('PostService', () => {
                     id: apId,
                     content: 'Test non-sensitive post',
                     attribution: author.apId,
+                    to: PUBLIC_COLLECTION,
                     published: Temporal.Now.instant(),
                 }),
             );
@@ -875,6 +881,7 @@ describe('PostService', () => {
                         }),
                     ],
                     attribution: author.apId,
+                    to: PUBLIC_COLLECTION,
                     published: Temporal.Now.instant(),
                 }),
             );
@@ -924,6 +931,7 @@ describe('PostService', () => {
                         }),
                     ],
                     attribution: author.apId,
+                    to: PUBLIC_COLLECTION,
                     published: Temporal.Now.instant(),
                 }),
             );
@@ -960,6 +968,7 @@ describe('PostService', () => {
                         '2025-07-14T22:29:48+00:00',
                     ),
                     attribution: authorAccount.apId,
+                    to: PUBLIC_COLLECTION,
                     tags: [
                         new Mention({
                             href: mentionedAccount.apId,
@@ -1006,6 +1015,7 @@ describe('PostService', () => {
                         '2025-07-14T22:29:48+00:00',
                     ),
                     attribution: authorAccount.apId,
+                    to: PUBLIC_COLLECTION,
                     tags: [
                         new Mention({
                             href: mentionedAccount.apId,
