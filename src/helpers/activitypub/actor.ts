@@ -1,6 +1,7 @@
 import { type Actor, PropertyValue } from '@fedify/vocab';
 
 import type { AccountService } from '@/account/account.service';
+import { getAccountHandle } from '@/account/utils';
 import { HANDLE_REGEX } from '@/constants';
 import { embeddedOnlyGetterOptions } from '@/helpers/fedify';
 import type { Site } from '@/site/site.service';
@@ -39,9 +40,10 @@ export async function getAttachments(
 }
 
 export function getHandle(actor: Actor): string {
-    const host = actor.id?.host?.replace(/^www./, '') || 'unknown';
-
-    return `@${actor?.preferredUsername || 'unknown'}@${host}`;
+    return getAccountHandle(
+        actor.id?.host,
+        actor.preferredUsername?.toString(),
+    );
 }
 
 export async function isFollowedByDefaultSiteAccount(

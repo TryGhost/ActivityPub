@@ -155,6 +155,36 @@ describe('getHandle', () => {
 
         expect(getHandle(actor)).toBe('@unknown@unknown');
     });
+
+    it('should remove a www. prefix from the host', () => {
+        const actor = {
+            id: new URL('https://www.example.com/users/foo'),
+            preferredUsername: 'foo',
+        } as unknown as Actor;
+
+        expect(getHandle(actor)).toBe('@foo@example.com');
+    });
+
+    it.each(['www-example.com', 'www2.example.com', 'wwwexample.com'])(
+        'should keep the whole host %s',
+        (host) => {
+            const actor = {
+                id: new URL(`https://${host}/users/foo`),
+                preferredUsername: 'foo',
+            } as unknown as Actor;
+
+            expect(getHandle(actor)).toBe(`@foo@${host}`);
+        },
+    );
+
+    it('should show characters that cannot be in a username as _', () => {
+        const actor = {
+            id: new URL('https://attacker.com/users/foo'),
+            preferredUsername: `index@victim.com${'\u3164'.repeat(3)}`,
+        } as unknown as Actor;
+
+        expect(getHandle(actor)).toBe('@index_victim.com___@attacker.com');
+    });
 });
 
 describe('isFollowedByDefaultSiteAccount', () => {
