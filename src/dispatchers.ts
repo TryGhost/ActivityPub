@@ -9,6 +9,7 @@ import { importJwk, verifyObject } from '@fedify/fedify';
 import {
     Accept,
     Announce,
+    Object as APObject,
     Article,
     Create,
     Follow,
@@ -17,6 +18,7 @@ import {
     Like,
     Note,
     Person,
+    PUBLIC_COLLECTION,
     Undo,
     Update,
 } from '@fedify/vocab';
@@ -737,6 +739,21 @@ export function createAnnounceHandler(
             ctx.data.logger.debug(
                 'Invalid Announce - could not find object id',
             );
+            return;
+        }
+
+        const announcedObject = existing
+            ? await APObject.fromJsonLd(existing)
+            : object;
+
+        const recipients = announcedObject
+            ? [...announcedObject.toIds, ...announcedObject.ccIds].map(
+                  (recipient) => recipient.href,
+              )
+            : [];
+
+        if (!recipients.includes(PUBLIC_COLLECTION.href)) {
+            ctx.data.logger.debug('Announced object is not public, exit early');
             return;
         }
 
