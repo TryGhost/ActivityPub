@@ -274,7 +274,9 @@ export class ContentPreparer {
                     if (
                         href &&
                         (isEqual(mention.account.apId, href) ||
-                            isEqual(mention.account.url, href))
+                            (mention.account.url?.origin ===
+                                mention.account.apId.origin &&
+                                isEqual(mention.account.url, href)))
                     ) {
                         // Update the link attributes
                         link.setAttribute(
