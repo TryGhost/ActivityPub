@@ -735,7 +735,7 @@ describe('Account Posts View', () => {
             });
         });
 
-        it('uses the same host helper for note and parent authors when profile and actor hosts differ', () => {
+        it('uses the actor host for note and parent authors when profile and actor hosts differ', () => {
             // Same author with differing profile URL vs actor AP ID hosts
             const row: Parameters<typeof view.mapToPostDTO>[0] = {
                 ...baseRow,
@@ -765,10 +765,9 @@ describe('Account Posts View', () => {
 
             const result = view.mapToPostDTO(row, 7);
 
-            // getStoredAccountHandleHost: webfinger → profile URL → AP ID
-            expect(result.author.handle).toBe('@alice@profile.example');
+            expect(result.author.handle).toBe('@alice@social.example');
             expect(result.inReplyTo?.author?.handle).toBe(
-                '@alice@profile.example',
+                '@alice@social.example',
             );
             expect(result.author.handle).toBe(result.inReplyTo?.author?.handle);
             expect(result.repostedBy?.handle).toBe('@rita@ghost.example');

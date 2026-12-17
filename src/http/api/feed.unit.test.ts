@@ -64,6 +64,7 @@ describe('Feed API', () => {
                         author_name: 'Foo Bar',
                         author_username: 'foobar',
                         author_url: 'https://example.com/foobar',
+                        author_ap_id: 'https://example.com/users/foobar',
                         author_webfinger_host: null,
                         author_avatar_url: null,
                         author_followed_by_user: 0,
@@ -113,6 +114,7 @@ describe('Feed API', () => {
                         author_name: 'Foo Bar',
                         author_username: 'foobar',
                         author_url: 'https://example.com/foobar',
+                        author_ap_id: 'https://example.com/users/foobar',
                         author_webfinger_host: null,
                         author_avatar_url: null,
                         author_followed_by_user: 0,
@@ -120,6 +122,7 @@ describe('Feed API', () => {
                         reposter_name: 'Baz Qux',
                         reposter_username: 'bazqux',
                         reposter_url: 'https://example.com/bazqux',
+                        reposter_ap_id: 'https://example.com/users/bazqux',
                         reposter_webfinger_host: null,
                         reposter_avatar_url:
                             'https://example.com/images/bazqux.png',

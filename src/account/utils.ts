@@ -156,25 +156,15 @@ export function getAccountHandleHost(
 
 /**
  * Compute the handle host for an account read straight from the database:
- * its WebFinger host if it has one, else the host of its profile URL, else
- * the host of its ActivityPub ID
- *
- * The profile URL is optional for actors: relays, for example, have none, and
- * without the final fallback their handle comes out as `@username@unknown`
+ * its WebFinger host if it has one, else the host of its ActivityPub ID
  *
  * @param account Columns of the account row
  */
 export function getStoredAccountHandleHost(account: {
     webfingerHost: string | null;
-    url: string | null;
     apId: string | null;
 }) {
-    return (
-        account.webfingerHost ||
-        parseURL(account.url)?.host ||
-        parseURL(account.apId)?.host ||
-        ''
-    );
+    return account.webfingerHost || parseURL(account.apId)?.host || '';
 }
 
 export function normalizeWebfingerHost(input: string): string | null {

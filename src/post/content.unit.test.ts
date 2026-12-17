@@ -642,6 +642,40 @@ describe('ContentPreparer', () => {
             );
         });
 
+        it('should not match links on an account.url on another origin than account.apId', async () => {
+            const otherAccount = await createTestExternalAccount(3, {
+                username: 'other',
+                name: 'Other User',
+                bio: null,
+                url: new URL('https://example.xyz/@user'),
+                avatarUrl: null,
+                bannerImageUrl: null,
+                customFields: null,
+                apId: new URL('https://other.xyz/users/other'),
+                apFollowers: null,
+                apInbox: null,
+            });
+
+            const content =
+                '<p>Hi <a href="https://example.xyz/@user">@user</a> and <a href="https://other.xyz/users/other">@other</a></p>';
+            const result = ContentPreparer.updateMentions(content, [
+                {
+                    name: '@user@example.xyz',
+                    href: new URL('https://example.xyz/user/@user'),
+                    account: account,
+                },
+                {
+                    name: '@other@other.xyz',
+                    href: new URL('https://other.xyz/users/other'),
+                    account: otherAccount,
+                },
+            ]);
+
+            expect(result).toEqual(
+                '<p>Hi <a href="https://example.xyz/@user" data-profile="@user@example.xyz" rel="nofollow noopener noreferrer">@user</a> and <a href="https://other.xyz/users/other" data-profile="@other@other.xyz" rel="nofollow noopener noreferrer">@other</a></p>',
+            );
+        });
+
         it('should add data-profile and rel to mentions that are not complete handles', () => {
             const content =
                 '<p>Check out <span class="mention"><a href="https://example.xyz/@user">@user</a></span> profile!</p>';

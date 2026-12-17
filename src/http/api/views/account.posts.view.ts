@@ -820,7 +820,6 @@ export class AccountPostsView {
                 handle: getAccountHandle(
                     getStoredAccountHandleHost({
                         webfingerHost: result.author_webfinger_host,
-                        url: result.author_url,
                         apId: result.author_ap_id,
                     }),
                     result.author_username,
@@ -839,7 +838,6 @@ export class AccountPostsView {
                       handle: getAccountHandle(
                           getStoredAccountHandleHost({
                               webfingerHost: result.reposter_webfinger_host,
-                              url: result.reposter_url,
                               apId: result.reposter_ap_id,
                           }),
                           result.reposter_username,
@@ -881,7 +879,6 @@ export class AccountPostsView {
                     getStoredAccountHandleHost({
                         webfingerHost:
                             result.parent_author_webfinger_host ?? null,
-                        url: result.parent_author_url ?? null,
                         apId: result.parent_author_ap_id ?? null,
                     }),
                     result.parent_author_username,
