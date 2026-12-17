@@ -2087,7 +2087,7 @@ describe('dispatchers', () => {
 
         it('ignores an Announce whose actor URL resolves to a different actor', async () => {
             vi.mocked(lookupObject).mockResolvedValue(
-                new Note({ id: postUrl }),
+                new Note({ id: postUrl, to: PUBLIC_COLLECTION }),
             );
             Object.assign(announceCtx, {
                 documentLoader: redirectingDocumentLoader({
@@ -2218,7 +2218,17 @@ describe('dispatchers', () => {
 
         describe('announced object', () => {
             const storeError = new Error('ER_DATA_TOO_LONG');
-            const announcedNote = new Note({ id: postUrl });
+            const followersUrl = new URL(
+                'https://ghost.example/.ghost/activitypub/followers/index',
+            );
+            const announcedNote = new Note({
+                id: postUrl,
+                to: PUBLIC_COLLECTION,
+            });
+            const followersOnlyNote = new Note({
+                id: postUrl,
+                to: followersUrl,
+            });
             const announce = new Announce({
                 id: new URL('https://victim.example/announces/1'),
                 actor: new Person({ id: victimUrl }),
@@ -2245,9 +2255,9 @@ describe('dispatchers', () => {
             });
 
             it('fails when the Announce cannot be stored', async () => {
-                vi.mocked(announceCtx.data.globaldb.get).mockResolvedValue({
-                    id: postUrl.href,
-                });
+                vi.mocked(announceCtx.data.globaldb.get).mockResolvedValue(
+                    await announcedNote.toJsonLd(),
+                );
                 vi.mocked(announceCtx.data.globaldb.set).mockRejectedValue(
                     storeError,
                 );
@@ -2259,6 +2269,52 @@ describe('dispatchers', () => {
                     [announce.id?.href],
                     expect.anything(),
                 );
+            });
+
+            it('stores an object addressed to the public only in cc', async () => {
+                vi.mocked(lookupObject).mockResolvedValue(
+                    new Note({
+                        id: postUrl,
+                        to: followersUrl,
+                        cc: PUBLIC_COLLECTION,
+                    }),
+                );
+
+                await createHandler()(announceCtx, announce);
+
+                expect(announceCtx.data.globaldb.set).toHaveBeenCalledWith(
+                    [postUrl.href],
+                    expect.anything(),
+                );
+                expect(announceCtx.data.globaldb.set).toHaveBeenCalledWith(
+                    [announce.id?.href],
+                    expect.anything(),
+                );
+                expect(repostedPost.addRepost).toHaveBeenCalledWith(
+                    otherAccount,
+                );
+            });
+
+            it('ignores an Announce of an object that is not addressed to the public', async () => {
+                vi.mocked(lookupObject).mockResolvedValue(followersOnlyNote);
+
+                await createHandler()(announceCtx, announce);
+
+                expect(announceCtx.data.globaldb.set).not.toHaveBeenCalled();
+                expect(mockPostService.getByApId).not.toHaveBeenCalled();
+                expect(mockPostRepository.save).not.toHaveBeenCalled();
+            });
+
+            it('ignores an Announce of a stored object that is not addressed to the public', async () => {
+                vi.mocked(announceCtx.data.globaldb.get).mockResolvedValue(
+                    await followersOnlyNote.toJsonLd(),
+                );
+
+                await createHandler()(announceCtx, announce);
+
+                expect(announceCtx.data.globaldb.set).not.toHaveBeenCalled();
+                expect(mockPostService.getByApId).not.toHaveBeenCalled();
+                expect(mockPostRepository.save).not.toHaveBeenCalled();
             });
         });
     });
