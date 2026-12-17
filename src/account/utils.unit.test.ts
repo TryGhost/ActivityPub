@@ -357,4 +357,41 @@ describe('getAccountHandle', () => {
 
         expect(handle).toBe('@example@unknown');
     });
+
+    it.each([
+        'foo.bar_baz-1~',
+        'Foo',
+        'jos\u00e9',
+        'ra\u0301ul',
+        '\u7530\u4e2d',
+    ])('should keep the username %s as it is', (username) => {
+        expect(getAccountHandle('example.com', username)).toBe(
+            `@${username}@example.com`,
+        );
+    });
+
+    it.each([
+        ['@', 'index@victim.com'],
+        ['fullwidth @', 'index\uff20victim.com'],
+        ['space', 'index victim.com'],
+        ['no-break space', 'index\u00a0victim.com'],
+        ['zero width space', 'index\u200bvictim.com'],
+        ['right-to-left override', 'index\u202evictim.com'],
+        ['braille blank', 'index\u2800victim.com'],
+        ['hangul filler', 'index\u3164victim.com'],
+        ['halfwidth hangul filler', 'index\uffa0victim.com'],
+        ['tag space', 'index\u{e0020}victim.com'],
+    ])('should show a %s in the username as _', (_name, username) => {
+        expect(getAccountHandle('attacker.com', username)).toBe(
+            '@index_victim.com@attacker.com',
+        );
+    });
+
+    it('should return a handle for a username that is not a string', () => {
+        const handle = getAccountHandle('example.com', {
+            '@value': 'index@victim.com',
+        } as unknown as string);
+
+        expect(handle).toBe('@_object_Object_@example.com');
+    });
 });

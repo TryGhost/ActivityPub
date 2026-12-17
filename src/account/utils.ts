@@ -125,14 +125,27 @@ export async function mapActorToExternalAccountData(
     };
 }
 
+// U+3164 and similar fillers are letters that render as blank space, so
+// Default_Ignorable_Code_Point is listed as well
+const NON_USERNAME_CHARACTERS =
+    /[^\p{L}\p{M}\p{N}_.~-]|\p{Default_Ignorable_Code_Point}/gu;
+
 /**
  * Compute the handle for an account from the provided host and username
+ *
+ * Characters that can't be part of a username are shown as `_`
  *
  * @param host Host of the site the account belongs to
  * @param username Username of the account
  */
 export function getAccountHandle(host?: string, username?: string) {
-    return `@${username || 'unknown'}@${host?.replace(/^www\./, '') || 'unknown'}`;
+    // Some views pass `preferredUsername` from JSON-LD, which may not be a string
+    const displayUsername = String(username || '').replace(
+        NON_USERNAME_CHARACTERS,
+        '_',
+    );
+
+    return `@${displayUsername || 'unknown'}@${host?.replace(/^www\./, '') || 'unknown'}`;
 }
 
 export function getAccountHandleHost(
