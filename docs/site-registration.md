@@ -15,6 +15,14 @@ the ActivityPub service
 5. Service creates new site record with the `ghost_uuid`
 6. Service creates internal account for the site
 
+## Blocked Hosts
+
+`BLOCKED_HOST_DOMAINS` lists domains that sites can't use the service from,
+including their subdomains. Every request for a host on one of them gets a
+403 with the code `HOST_BLOCKED`, before the host's key set is fetched. This
+includes sites that are already registered. Activities whose HTTP signature
+uses a key on one of them get the same response.
+
 ## Duplicate ghost_uuid Handling
 
 The `ghost_uuid` column on `sites` has a UNIQUE constraint. When a new

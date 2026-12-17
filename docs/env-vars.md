@@ -28,6 +28,12 @@ This ActivityPub service uses a variety of environment variables to configure it
   - This is only used if `USE_MQ` is set to `true`
   - See [https://fedify.dev/manual/federation#manuallystartqueue](https://fedify.dev/manual/federation#manuallystartqueue) for more details
 - `GHOST_PRO_IP_ADDRESSES` - Comma-separated list of Ghost Pro IP addresses used to identify requests from Ghost Pro
+- `BLOCKED_HOST_DOMAINS` - Comma-separated list of domains to block, such as temporary tunnel hosts
+  - Each domain also covers its subdomains
+  - Sites on them can't use the service, including ones that are already registered
+  - Activities whose HTTP signature uses a key on one of them are rejected
+  - If not set, no domains are blocked
+  - Example: `tunnel.example,inspector.example`
 - `ACTIVITYPUB_SURROGATE_CACHE_CONTROL` - Custom Surrogate-Control header value for caching of content
   - Only used in `production` environments with a CDN (i.e Fastly)
   - Example: `max-age=60, stale-while-revalidate=300, stale-if-error=0`
