@@ -190,7 +190,7 @@ importers:
         version: 2.4.6
       '@fedify/hono':
         specifier: 2.4.6
-        version: 2.4.6(@fedify/fedify@2.4.6)(hono@4.13.26)
+        version: 2.4.6(@fedify/fedify@2.4.6)(hono@4.13.27)
       '@fedify/redis':
         specifier: 2.4.6
         version: 2.4.6(@fedify/fedify@2.4.6)(ioredis@5.11.1(supports-color@11.0.0))
@@ -211,7 +211,7 @@ importers:
         version: 9.0.0(supports-color@11.0.0)
       '@hono/node-server':
         specifier: 2.1.11
-        version: 2.1.11(hono@4.13.26)
+        version: 2.1.11(hono@4.13.27)
       '@js-temporal/polyfill':
         specifier: 0.5.1
         version: 0.5.1
@@ -237,8 +237,8 @@ importers:
         specifier: 11.4.0
         version: 11.4.0(supports-color@11.0.0)
       hono:
-        specifier: 4.13.26
-        version: 4.13.26
+        specifier: 4.13.27
+        version: 4.13.27
       html-to-text:
         specifier: 10.0.1
         version: 10.0.1
@@ -2475,8 +2475,8 @@ packages:
   highlight.js@10.7.3:
     resolution: {integrity: sha512-tzcUFauisWKNHaRkN4Wjl/ZA07gENAjFl3J/c480dprkGTg5EQstgaNFqBfUqCq54kZRIEcreTsAgF/m2quD7A==}
 
-  hono@4.13.26:
-    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
+  hono@4.13.27:
+    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
     engines: {node: '>=16.9.0'}
 
   hosted-git-info@9.0.3:
@@ -4127,7 +4127,7 @@ snapshots:
       enquirer: 2.4.1
       es-toolkit: 1.46.1
       fetch-mock: 12.6.0
-      hono: 4.13.26
+      hono: 4.13.27
       icojs: 0.19.5(@jimp/custom@0.22.12)
       inquirer: 12.11.1(@types/node@26.6.6)
       inquirer-toggle: 1.0.1
@@ -4168,10 +4168,10 @@ snapshots:
       temporal-polyfill: 1.0.8
       urlpattern-polyfill: 10.1.0
 
-  '@fedify/hono@2.4.6(@fedify/fedify@2.4.6)(hono@4.13.26)':
+  '@fedify/hono@2.4.6(@fedify/fedify@2.4.6)(hono@4.13.27)':
     dependencies:
       '@fedify/fedify': 2.4.6
-      hono: 4.13.26
+      hono: 4.13.27
 
   '@fedify/init@2.4.6(@types/node@26.6.6)':
     dependencies:
@@ -4324,9 +4324,9 @@ snapshots:
     dependencies:
       '@logtape/logtape': 1.3.11
 
-  '@hono/node-server@2.1.11(hono@4.13.26)':
+  '@hono/node-server@2.1.11(hono@4.13.27)':
     dependencies:
-      hono: 4.13.26
+      hono: 4.13.27
 
   '@img/colour@1.1.0': {}
 
@@ -5927,7 +5927,7 @@ snapshots:
 
   highlight.js@10.7.3: {}
 
-  hono@4.13.26: {}
+  hono@4.13.27: {}
 
   hosted-git-info@9.0.3:
     dependencies:
