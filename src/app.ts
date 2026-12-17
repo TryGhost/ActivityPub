@@ -132,6 +132,11 @@ import type { WebFingerController } from '@/http/api/webfinger.controller';
 import type { WebhookController } from '@/http/api/webhook.controller';
 import { createFetchHandler } from '@/http/fetch-handler';
 import type { HostDataContextLoader } from '@/http/host-data-context-loader';
+import {
+    createBlockedSenderMiddleware,
+    createBlockedSiteMiddleware,
+    parseBlockedDomains,
+} from '@/http/middleware/blocked-hosts';
 import { createDeploymentHeadersMiddleware } from '@/http/middleware/deployment-headers';
 import { createHostDataContextMiddleware } from '@/http/middleware/host-data-context';
 import { createPubSubPushAuthMiddleware } from '@/http/middleware/pubsub-push-auth';
@@ -856,6 +861,17 @@ app.use(async (ctx, next) => {
         return next();
     });
 });
+
+const blockedDomains = parseBlockedDomains(process.env.BLOCKED_HOST_DOMAINS);
+
+if (blockedDomains.length > 0) {
+    app.use(
+        '/.ghost/activitypub/inbox/*',
+        createBlockedSenderMiddleware(blockedDomains),
+    );
+
+    app.use(createBlockedSiteMiddleware(blockedDomains));
+}
 
 app.use(
     createRoleMiddleware(globalFedifyKv, {
