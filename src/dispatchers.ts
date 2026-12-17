@@ -21,6 +21,7 @@ import {
     Update,
 } from '@fedify/vocab';
 import * as Sentry from '@sentry/node';
+import { z } from 'zod';
 
 import type { AccountService } from '@/account/account.service';
 import type { AccountMoveService } from '@/account/account-move.service';
@@ -1174,6 +1175,11 @@ export function createOutboxDispatcher(
         cursor: string | null,
     ) {
         ctx.data.logger.debug('Outbox Dispatcher');
+
+        // Fedify responds with a 404 when there is no page
+        if (cursor && !z.iso.datetime().safeParse(cursor).success) {
+            return null;
+        }
 
         const host = ctx.request.headers.get('host')!;
         const hostData = await hostDataContextLoader.loadDataForHost(host);

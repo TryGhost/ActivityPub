@@ -22,3 +22,6 @@ Feature: We do not 5xx error for previously known regressions
     When we are sent a second publish webhook for the same post
     Then we respond with a 400
 
+  Scenario: We do not throw a 5xx when we receive an invalid outbox cursor
+    When an unauthenticated request is made to "/.ghost/activitypub/outbox/index?cursor=abc"
+    Then the request is rejected with a 404
