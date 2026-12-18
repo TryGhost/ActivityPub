@@ -28,3 +28,6 @@ export async function reset() {
         getGhostWiremock().clearAllRequests(),
     ]);
 }
+
+// Matches RELAY_INBOXES of the activitypub-testing service
+export const RELAY_INBOX_PATH = '/relay/inbox';
