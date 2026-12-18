@@ -207,8 +207,8 @@ importers:
         specifier: 6.5.0
         version: 6.5.0(supports-color@11.0.0)
       '@google-cloud/storage':
-        specifier: 9.0.0
-        version: 9.0.0(supports-color@11.0.0)
+        specifier: 9.1.0
+        version: 9.1.0(supports-color@11.0.0)
       '@hono/node-server':
         specifier: 2.1.12
         version: 2.1.12(hono@4.13.27)
@@ -757,8 +757,8 @@ packages:
     resolution: {integrity: sha512-4E38PMp3WbZyso7lH6VHeTU8HVIX9nqVx6KNZ2JZiWdqno+BQHC4CMcMznhq3HOHRGkFv0G1xiu0+/RhBTv/hA==}
     engines: {node: '>=22'}
 
-  '@google-cloud/storage@9.0.0':
-    resolution: {integrity: sha512-fjUzqzbxgkItIjEFjs/j/NrjQ9RZ3yWhMqmOdJB4AjdMu03vvpa88RvJEkZ5cjvSZAF+cBNCovw3fmERarOHFA==}
+  '@google-cloud/storage@9.1.0':
+    resolution: {integrity: sha512-SXUrekac9j8WhQgm3bQL8c/nkRhNd2mS37bUfdQwQ5z/Rgaw43zLA+S63Ko5OCE0YNxyfXETMbjfXjvtt279uw==}
     engines: {node: '>=22'}
 
   '@grpc/grpc-js@1.14.7':
@@ -4294,7 +4294,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@google-cloud/storage@9.0.0(supports-color@11.0.0)':
+  '@google-cloud/storage@9.1.0(supports-color@11.0.0)':
     dependencies:
       '@google-cloud/paginator': 7.2.0
       '@google-cloud/promisify': 6.2.1
