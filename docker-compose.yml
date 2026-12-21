@@ -122,7 +122,7 @@ services:
       retries: 120
 
   pubsub:
-    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:596.0.0-emulators@sha256:b5b53e545ff480accb4b1178151ae80c3e4c43420242bf5721b9048cac96a5d1
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:596.0.1-emulators@sha256:ddf9865dc8322104d50cf7b59988ca53c08c0953cee082d0536f35df51a90d38
     command: /bin/bash -c "/opt/activitypub/start-pubsub.sh"
     volumes:
       - ./dev/pubsub/start.sh:/opt/activitypub/start-pubsub.sh
@@ -271,7 +271,7 @@ services:
   pubsub-testing:
     networks:
       - test_network
-    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:596.0.0-emulators@sha256:b5b53e545ff480accb4b1178151ae80c3e4c43420242bf5721b9048cac96a5d1
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:596.0.1-emulators@sha256:ddf9865dc8322104d50cf7b59988ca53c08c0953cee082d0536f35df51a90d38
     command: /bin/bash -c "/opt/activitypub/start-pubsub.sh"
     volumes:
       - ./dev/pubsub/start.sh:/opt/activitypub/start-pubsub.sh
