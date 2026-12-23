@@ -250,7 +250,7 @@ importers:
         version: 9.0.3
       knex:
         specifier: 3.3.0
-        version: 3.3.0(mysql2@3.25.0(@types/node@26.6.6))(supports-color@11.0.0)
+        version: 3.3.0(mysql2@3.27.0(@types/node@26.6.6))(supports-color@11.0.0)
       ky:
         specifier: 2.3.0
         version: 2.3.0
@@ -261,8 +261,8 @@ importers:
         specifier: 4.4.0
         version: 4.4.0
       mysql2:
-        specifier: 3.25.0
-        version: 3.25.0(@types/node@26.6.6)
+        specifier: 3.27.0
+        version: 3.27.0(@types/node@26.6.6)
       node-html-parser:
         specifier: 9.0.22
         version: 9.0.22
@@ -2925,8 +2925,8 @@ packages:
     resolution: {integrity: sha512-WWdIxpyjEn+FhQJQQv9aQAYlHoNVdzIzUySNV1gHUPDSdZJ3yZn7pAAbQcV7B56Mvu881q9FZV+0Vx2xC44VWA==}
     engines: {node: ^18.17.0 || >=20.5.0}
 
-  mysql2@3.25.0:
-    resolution: {integrity: sha512-uImBgrg4QjhwsTPT345hT0hBV55/QVX14AaO9J2H9qpVck6OCJ6w/j4tARZLdR0O0K91qtoE1C8YfTqg/I3j+A==}
+  mysql2@3.27.0:
+    resolution: {integrity: sha512-KpQtTHxL5zxnAgkxeTGxqD7IJozLIXleWLXw814ic07jY/+1N6r2CFjdvzdwGmN8hmKRbkFzWSPigEhpubliLw==}
     engines: {node: '>= 8.0'}
     peerDependencies:
       '@types/node': '>= 8'
@@ -6156,7 +6156,7 @@ snapshots:
       jwa: 2.0.1
       safe-buffer: 5.2.1
 
-  knex@3.3.0(mysql2@3.25.0(@types/node@26.6.6))(supports-color@11.0.0):
+  knex@3.3.0(mysql2@3.27.0(@types/node@26.6.6))(supports-color@11.0.0):
     dependencies:
       colorette: 2.0.19
       commander: 10.0.1
@@ -6173,7 +6173,7 @@ snapshots:
       tarn: 3.1.2
       tildify: 2.0.0
     optionalDependencies:
-      mysql2: 3.25.0(@types/node@26.6.6)
+      mysql2: 3.27.0(@types/node@26.6.6)
     transitivePeerDependencies:
       - supports-color
 
@@ -6356,7 +6356,7 @@ snapshots:
 
   mute-stream@2.0.0: {}
 
-  mysql2@3.25.0(@types/node@26.6.6):
+  mysql2@3.27.0(@types/node@26.6.6):
     dependencies:
       '@types/node': 26.6.6
       aws-ssl-profiles: 1.1.2
