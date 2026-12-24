@@ -56,6 +56,11 @@ COPY package.json ./
 COPY --from=prod-deps /opt/activitypub/node_modules ./node_modules
 COPY --from=dev /opt/activitypub/dist ./dist
 
+# Loads VAR from VAR_FILE for known secrets, to support Docker secrets.
+# Renamed so it doesn't replace the Node image's own docker-entrypoint.sh.
+COPY docker-entrypoint.sh /usr/local/bin/activitypub-entrypoint.sh
+
 EXPOSE 8080
 
+ENTRYPOINT ["activitypub-entrypoint.sh"]
 CMD ["node", "dist/app.js"]
