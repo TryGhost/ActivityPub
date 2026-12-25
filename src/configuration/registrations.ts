@@ -1,7 +1,7 @@
 import { createFederation, type KvStore } from '@fedify/fedify';
 import { RedisKvStore } from '@fedify/redis';
-import type { PubSub } from '@google-cloud/pubsub';
 import { getLogger, type Logger } from '@logtape/logtape';
+import * as Sentry from '@sentry/node';
 import {
     type AwilixContainer,
     aliasTo,
@@ -9,7 +9,6 @@ import {
     asFunction,
     asValue,
 } from 'awilix';
-import Redis, { type Cluster } from 'ioredis';
 import type { Knex } from 'knex';
 
 import { KnexAccountRepository } from '@/account/account.repository.knex';
@@ -43,14 +42,14 @@ import {
     keypairDispatcher,
 } from '@/dispatchers';
 import { EventSerializer } from '@/events/event';
-import { PubSubEvents } from '@/events/pubsub';
-import { createIncomingPubSubMessageHandler } from '@/events/pubsub-http';
+import { QueuedEvents } from '@/events/queued-events';
 import { FeedService } from '@/feed/feed.service';
 import { FeedUpdateService } from '@/feed/feed-update.service';
 import { FlagService } from '@/flag/flag.service';
 import { GhostPostService } from '@/ghost/ghost-post.service';
 import { allowPrivateAddress, isLocalEnvironment } from '@/helpers/environment';
 import { getSiteSettings } from '@/helpers/ghost';
+import { createRedisConnection } from '@/helpers/redis';
 import { AccountController } from '@/http/api/account.controller';
 import { AtprotoDidController } from '@/http/api/atproto-did.controller';
 import { BlockController } from '@/http/api/block.controller';
@@ -88,13 +87,15 @@ import { BlueskyEventService } from '@/integration/bluesky-event.service';
 import { BridgyFedClient } from '@/integration/bridgy-fed.client';
 import { KnexKvStore } from '@/knex.kvstore';
 import { ModerationService } from '@/moderation/moderation.service';
-import { GCloudPubSubPushMessageQueue } from '@/mq/gcloud-pubsub-push/mq';
+import type { MessageQueueAdapter } from '@/mq/adapter';
+import { DeliveryFailures } from '@/mq/delivery-failures';
+import { FederationQueue } from '@/mq/federation-queue';
+import { DEFAULT_MQ_ADAPTER, loadMessageQueueAdapter } from '@/mq/load-adapter';
 import { NotificationService } from '@/notification/notification.service';
 import { NotificationEventService } from '@/notification/notification-event.service';
 import { KnexPostRepository } from '@/post/post.repository.knex';
 import { PostService } from '@/post/post.service';
 import { PostInteractionCountsService } from '@/post/post-interaction-counts.service';
-import { getFullTopic, initPubSubClient } from '@/pubsub';
 import { SiteService } from '@/site/site.service';
 import { GCPStorageAdapter } from '@/storage/adapters/gcp-storage-adapter';
 import { LocalStorageAdapter } from '@/storage/adapters/local-storage-adapter';
@@ -102,89 +103,6 @@ import { ImageProcessor } from '@/storage/image-processor';
 import { ImageStorageService } from '@/storage/image-storage.service';
 import { KnexUserRepository } from '@/user/user.repository.knex';
 import { UserService } from '@/user/user.service';
-
-type RedisMode = 'cluster' | 'standalone';
-
-function getRedisMode(): RedisMode {
-    const mode = process.env.REDIS_MODE || 'cluster';
-
-    if (mode !== 'cluster' && mode !== 'standalone') {
-        throw new Error(
-            `Invalid REDIS_MODE "${mode}". Expected "cluster" or "standalone".`,
-        );
-    }
-
-    return mode;
-}
-
-function getRedisPort(): number {
-    const rawPort = process.env.REDIS_PORT;
-
-    if (!rawPort) {
-        return 6379;
-    }
-
-    const port = Number(rawPort);
-
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error(
-            `Invalid REDIS_PORT "${rawPort}". Expected a port number between 1 and 65535.`,
-        );
-    }
-
-    return port;
-}
-
-/**
- * Create a Redis connection for use as Fedify's KvStore.
- *
- * Defaults to a Redis Cluster connection (the historical behaviour). Set
- * `REDIS_MODE=standalone` to connect to a single-node Redis server, e.g. a
- * plain `redis:alpine` container.
- */
-export function createRedisConnection(logging: Logger): Redis | Cluster {
-    const mode = getRedisMode();
-
-    const host = process.env.REDIS_HOST || 'localhost';
-    const port = getRedisPort();
-    const tls = process.env.REDIS_TLS_CERT
-        ? { ca: process.env.REDIS_TLS_CERT }
-        : undefined;
-
-    const retryStrategy = (times: number) => {
-        const delay = Math.min(times * 50, 2000);
-        logging.warn(
-            `Redis connection retry attempt ${times}, delay ${delay}ms`,
-        );
-        return delay;
-    };
-
-    if (mode === 'standalone') {
-        logging.info('Connecting to Redis in standalone mode');
-
-        return new Redis({
-            host,
-            port,
-            retryStrategy,
-            enableOfflineQueue: true,
-            maxRetriesPerRequest: 3,
-            enableReadyCheck: true,
-            tls,
-        });
-    }
-
-    logging.info('Connecting to Redis in cluster mode');
-
-    return new Redis.Cluster([{ host, port }], {
-        clusterRetryStrategy: retryStrategy,
-        enableOfflineQueue: true,
-        redisOptions: {
-            maxRetriesPerRequest: 3,
-            enableReadyCheck: true,
-            tls,
-        },
-    });
-}
 
 export function registerDependencies(
     container: AwilixContainer,
@@ -226,103 +144,82 @@ export function registerDependencies(
     container.register('eventSerializer', asClass(EventSerializer).singleton());
 
     container.register(
-        'pubSubClient',
-        asFunction(() => {
-            return initPubSubClient({
-                host: process.env.MQ_PUBSUB_HOST || 'unknown_pubsub_host',
-                isEmulator: !['staging', 'production'].includes(
-                    process.env.NODE_ENV || 'unknown_node_env',
-                ),
-                projectId:
-                    process.env.MQ_PUBSUB_PROJECT_ID || 'unknown_project_id',
-            });
-        }).singleton(),
+        'deliveryFailures',
+        asClass(DeliveryFailures).singleton(),
     );
 
-    container.register(
-        'pubSubEvents',
-        asFunction(
-            (
-                pubSubClient: PubSub,
-                eventSerializer: EventSerializer,
-                logging: Logger,
-            ) => {
-                return new PubSubEvents(
-                    pubSubClient,
-                    getFullTopic(
-                        pubSubClient.projectId,
-                        process.env.MQ_PUBSUB_GHOST_TOPIC_NAME ||
-                            'unknown_pubsub_ghost_topic_name',
-                    ),
-                    eventSerializer,
-                    logging,
-                );
-            },
-        ).singleton(),
-    );
-
+    // `mqAdapter` is registered by `registerMessageQueueAdapter`
     if (process.env.USE_MQ === 'true') {
-        container.register('commandBus', aliasTo('pubSubEvents'));
+        container.register('commandBus', asClass(QueuedEvents).singleton());
+
+        container.register(
+            'queue',
+            asFunction(
+                (
+                    mqAdapter: MessageQueueAdapter,
+                    accountService: AccountService,
+                    deliveryFailures: DeliveryFailures,
+                    logging: Logger,
+                ) => {
+                    return new FederationQueue(
+                        mqAdapter.queue,
+                        accountService,
+                        deliveryFailures,
+                        logging,
+                    );
+                },
+            ).singleton(),
+        );
     } else {
         container.register('commandBus', asValue(new AsyncEvents()));
+        container.register('queue', asValue(undefined));
     }
-
-    container.register(
-        'queue',
-        asFunction(
-            (
-                logging: Logger,
-                pubSubClient: PubSub,
-                accountService: AccountService,
-            ) => {
-                return new GCloudPubSubPushMessageQueue(
-                    logging,
-                    pubSubClient,
-                    accountService,
-                    getFullTopic(
-                        pubSubClient.projectId,
-                        process.env.MQ_PUBSUB_TOPIC_NAME ||
-                            'unknown_pubsub_topic_name',
-                    ),
-                    process.env.MQ_PUBSUB_USE_RETRY_TOPIC === 'true',
-                    getFullTopic(
-                        pubSubClient.projectId,
-                        process.env.MQ_PUBSUB_RETRY_TOPIC_NAME ||
-                            'unknown_pubsub_retry_topic_name',
-                    ),
-                    Number(process.env.MQ_PUBSUB_MAX_DELIVERY_ATTEMPTS) ||
-                        Number.POSITIVE_INFINITY,
-                );
-            },
-        ).singleton(),
-    );
 
     container.register('flagService', asValue(new FlagService([])));
 
     container.register(
         'fedify',
-        asFunction((fedifyKv: KvStore, queue: GCloudPubSubPushMessageQueue) => {
-            return createFederation<ContextData>({
-                kv: fedifyKv,
-                queue: process.env.USE_MQ === 'true' ? queue : undefined,
-                manuallyStartQueue: process.env.MANUALLY_START_QUEUE === 'true',
-                // Fedify >=2.3.0 enables an outbound delivery circuit breaker
-                // by default for queued outbox delivery. When a remote host's
-                // circuit opens, Fedify "holds" activities by re-enqueuing
-                // them with a delay - but our GCloudPubSubPushMessageQueue
-                // drops any delayed message (see mq.ts) because we rely on
-                // Pub/Sub native retrial plus our own per-inbox delivery
-                // backoff. With the circuit breaker on, Fedify's "retry later"
-                // therefore becomes a silent dropped delivery, so we disable
-                // it and keep our own backoff as the single mechanism.
-                circuitBreaker: false,
-                skipSignatureVerification:
-                    process.env.SKIP_SIGNATURE_VERIFICATION === 'true' &&
-                    isLocalEnvironment(process.env.NODE_ENV),
-                allowPrivateAddress: allowPrivateAddress(),
-                firstKnock: 'draft-cavage-http-signatures-12',
-            });
-        }).singleton(),
+        asFunction(
+            (
+                fedifyKv: KvStore,
+                queue: FederationQueue | undefined,
+                deliveryFailures: DeliveryFailures,
+            ) => {
+                const fedify = createFederation<ContextData>({
+                    kv: fedifyKv,
+                    queue,
+                    manuallyStartQueue:
+                        process.env.MANUALLY_START_QUEUE === 'true',
+                    // Fedify >=2.3.0 enables an outbound delivery circuit
+                    // breaker by default for queued outbox delivery. When a
+                    // remote host's circuit opens, Fedify "holds" activities
+                    // by re-enqueuing them with a delay. A queue with native
+                    // retrial (e.g. gcloud-pubsub) relies on its own retries
+                    // plus our per-inbox delivery backoff, and drops delayed
+                    // messages, so the breaker's "retry later" would become a
+                    // silent dropped delivery. Keep the breaker only for
+                    // queues that let Fedify retry.
+                    circuitBreaker:
+                        queue && !queue.nativeRetrial ? undefined : false,
+                    skipSignatureVerification:
+                        process.env.SKIP_SIGNATURE_VERIFICATION === 'true' &&
+                        isLocalEnvironment(process.env.NODE_ENV),
+                    allowPrivateAddress: allowPrivateAddress(),
+                    firstKnock: 'draft-cavage-http-signatures-12',
+                });
+
+                // Queues with native retrial report permanent failures through
+                // the adapter. For the others, Fedify decides when to give up
+                if (queue && !queue.nativeRetrial) {
+                    fedify.setOutboxPermanentFailureHandler(
+                        (_ctx, { inbox, error }) =>
+                            deliveryFailures.recordForInbox(inbox, error),
+                    );
+                }
+
+                return fedify;
+            },
+        ).singleton(),
     );
 
     container.register(
@@ -600,11 +497,6 @@ export function registerDependencies(
     );
 
     container.register(
-        'pubSubMessageHandler',
-        asFunction(createIncomingPubSubMessageHandler).singleton(),
-    );
-
-    container.register(
         'accountController',
         asClass(AccountController).singleton(),
     );
@@ -633,4 +525,25 @@ export function registerDependencies(
 
     container.register('topicView', asClass(TopicView).singleton());
     container.register('topicController', asClass(TopicController).singleton());
+}
+
+/**
+ * Load the message queue adapter selected by `MQ_ADAPTER` and register it as
+ * `mqAdapter`. Must run before `queue`, `commandBus` or `fedify` is resolved
+ */
+export async function registerMessageQueueAdapter(container: AwilixContainer) {
+    const deliveryFailures =
+        container.resolve<DeliveryFailures>('deliveryFailures');
+
+    const mqAdapter = await loadMessageQueueAdapter(
+        process.env.MQ_ADAPTER || DEFAULT_MQ_ADAPTER,
+        {
+            logger: container.resolve<Logger>('logging'),
+            reportError: (error) => Sentry.captureException(error),
+            recordPermanentDeliveryFailure: (message, error) =>
+                deliveryFailures.record(message, error),
+        },
+    );
+
+    container.register('mqAdapter', asValue(mqAdapter));
 }
