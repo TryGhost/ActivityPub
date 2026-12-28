@@ -4,6 +4,12 @@ import { randomBytes } from 'node:crypto';
 
 import knex from 'knex';
 
+// See the note on the same option in src/db.ts
+const publicKeyRetrieval = {
+    allowPublicKeyRetrieval:
+        process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true',
+};
+
 /**
  * Creates an empty DB with the activitypub schema.
  * Handles cleanup of connection and DB using afterAll hook.
@@ -22,6 +28,7 @@ export async function createTestDb() {
             : {
                   host: process.env.MYSQL_HOST,
                   port: Number.parseInt(process.env.MYSQL_PORT!, 10),
+                  ...publicKeyRetrieval,
                   user: process.env.MYSQL_USER,
                   password: process.env.MYSQL_PASSWORD,
                   database: 'mysql',
@@ -66,6 +73,7 @@ export async function createTestDb() {
             : {
                   host: process.env.MYSQL_HOST,
                   port: Number.parseInt(process.env.MYSQL_PORT!, 10),
+                  ...publicKeyRetrieval,
                   user: process.env.MYSQL_USER,
                   password: process.env.MYSQL_PASSWORD,
                   database: dbName,
@@ -88,6 +96,7 @@ export async function createTestDb() {
                 : {
                       host: process.env.MYSQL_HOST,
                       port: Number.parseInt(process.env.MYSQL_PORT!, 10),
+                      ...publicKeyRetrieval,
                       user: process.env.MYSQL_USER,
                       password: process.env.MYSQL_PASSWORD,
                       database: 'mysql',
