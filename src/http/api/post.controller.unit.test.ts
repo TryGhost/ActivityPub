@@ -37,7 +37,17 @@ describe('Post API', () => {
      *
      * @param postApId The ID of the post to return when req.param('post_ap_id') is called
      */
-    function getMockAppContext(postApId: string) {
+    function getMockAppContext(
+        postApId: string,
+        get: (key: string) => unknown = (key) => {
+            if (key === 'site') {
+                return site;
+            }
+            if (key === 'account') {
+                return account;
+            }
+        },
+    ) {
         return {
             req: {
                 param: (key: string) => {
@@ -47,14 +57,7 @@ describe('Post API', () => {
                     return null;
                 },
             },
-            get: (key: string) => {
-                if (key === 'site') {
-                    return site;
-                }
-                if (key === 'account') {
-                    return account;
-                }
-            },
+            get,
         } as unknown as AppContext;
     }
 
@@ -128,7 +131,11 @@ describe('Post API', () => {
         const postId = 789;
         const postApId = `https://${site.host}/posts/${postId}`;
 
-        const ctx = getMockAppContext(postApId);
+        const ctx = getMockAppContext(postApId, (key) => {
+            if (key === 'account') {
+                return { id: 987 };
+            }
+        });
 
         postService.getByApId = vi.fn().mockImplementation((_postApId) => {
             if (_postApId.href === postApId) {
@@ -136,12 +143,6 @@ describe('Post API', () => {
             }
 
             return error('not-a-post');
-        });
-
-        ctx.get = vi.fn().mockImplementation((key) => {
-            if (key === 'account') {
-                return { id: 987 };
-            }
         });
 
         const response = await postController.handleGetPost(ctx);
