@@ -24,9 +24,7 @@ import type { DeletePostError, PostService } from '@/post/post.service';
 import { PostDeletedEvent } from '@/post/post-deleted.event';
 
 type GhostPostError =
-    | CreatePostError
-    | 'post-already-exists'
-    | 'failed-to-create-post';
+    CreatePostError | 'post-already-exists' | 'failed-to-create-post';
 
 type DeleteGhostPostError = DeletePostError | 'post-not-found';
 

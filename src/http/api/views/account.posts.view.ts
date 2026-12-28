@@ -136,8 +136,7 @@ interface GetProfileDataResultRowWithoutReposted
 }
 
 type GetProfileDataResultRow =
-    | GetProfileDataResultRowReposted
-    | GetProfileDataResultRowWithoutReposted;
+    GetProfileDataResultRowReposted | GetProfileDataResultRowWithoutReposted;
 
 export interface AccountPosts {
     results: PostDTO[];
