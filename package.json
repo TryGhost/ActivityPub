@@ -92,7 +92,7 @@
     "linkify-html": "4.4.0",
     "linkifyjs": "4.4.0",
     "mysql2": "3.25.0",
-    "node-html-parser": "9.0.22",
+    "node-html-parser": "9.0.23",
     "reflect-metadata": "0.2.2",
     "sanitize-html": "2.19.0",
     "sharp": "0.35.6",
