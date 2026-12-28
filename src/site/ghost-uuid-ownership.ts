@@ -28,10 +28,7 @@ type ReleaseReason =
     | 'aliased';
 
 type UnverifiableReason =
-    | 'network-error'
-    | 'timeout'
-    | 'server-error'
-    | 'unknown';
+    'network-error' | 'timeout' | 'server-error' | 'unknown';
 
 type SettingsFetcher = (host: string) => Promise<SiteSettings>;
 

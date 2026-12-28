@@ -198,8 +198,7 @@ function parseAcctSubject(
 }
 
 type WebfingerFetch =
-    | { type: 'ok'; data: ResourceDescriptor }
-    | { type: 'unavailable' };
+    { type: 'ok'; data: ResourceDescriptor } | { type: 'unavailable' };
 
 async function fetchWebfinger(resource: string): Promise<WebfingerFetch> {
     let data: ResourceDescriptor | null;

@@ -100,11 +100,7 @@ describe('NodeInfoService', () => {
         );
 
         type ActivitySource =
-            | 'original'
-            | 'repost'
-            | 'reply'
-            | 'like'
-            | 'follow';
+            'original' | 'repost' | 'reply' | 'like' | 'follow';
 
         for (const latestSource of [
             'original',

@@ -45,10 +45,7 @@ const TABLE = 'bluesky_integration_account_handles';
  *   DID for this one
  */
 export type DomainHandleStatus =
-    | 'claiming'
-    | 'active'
-    | 'unavailable'
-    | 'released';
+    'claiming' | 'active' | 'unavailable' | 'released';
 
 /**
  * - `taken`: the domain already points at another atproto account
@@ -58,10 +55,7 @@ export type DomainHandleStatus =
  * - `rejected`: Bridgy Fed didn't switch the handle in time
  */
 export type DomainHandleReason =
-    | 'taken'
-    | 'not_reachable'
-    | 'dns_error'
-    | 'rejected';
+    'taken' | 'not_reachable' | 'dns_error' | 'rejected';
 
 export interface DomainHandle {
     domain: string;

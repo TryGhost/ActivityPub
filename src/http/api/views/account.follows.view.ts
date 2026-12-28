@@ -24,9 +24,7 @@ import type { ModerationService } from '@/moderation/moderation.service';
 const FOLLOWS_LIMIT = 20;
 
 type GetFollowsError =
-    | 'invalid-next-parameter'
-    | 'error-getting-follows'
-    | 'not-an-actor';
+    'invalid-next-parameter' | 'error-getting-follows' | 'not-an-actor';
 
 export interface AccountFollows {
     accounts: MinimalAccountDTO[];

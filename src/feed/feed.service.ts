@@ -91,8 +91,7 @@ interface GetFeedDataResultRowWithoutReposted extends BaseGetFeedDataResultRow {
 }
 
 export type GetFeedDataResultRow =
-    | GetFeedDataResultRowReposted
-    | GetFeedDataResultRowWithoutReposted;
+    GetFeedDataResultRowReposted | GetFeedDataResultRowWithoutReposted;
 
 interface GetFeedDataResult {
     results: GetFeedDataResultRow[];

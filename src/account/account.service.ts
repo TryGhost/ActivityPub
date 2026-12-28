@@ -65,10 +65,7 @@ function isDuplicateEntryError(error: unknown): boolean {
 }
 
 type RemoteAccountFetchError =
-    | 'invalid-type'
-    | 'invalid-data'
-    | 'network-failure'
-    | 'not-found';
+    'invalid-type' | 'invalid-data' | 'network-failure' | 'not-found';
 
 type AccountAliasError =
     | 'invalid-handle'
