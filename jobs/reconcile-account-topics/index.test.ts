@@ -29,6 +29,7 @@ describe('reconcile-account-topics', () => {
             connectionLimit: 10,
             host: 'localhost',
             port: 3308,
+            allowPublicKeyRetrieval: true,
             user: 'root',
             password: 'root',
             database: 'reconcile-account-topics',

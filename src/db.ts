@@ -92,6 +92,15 @@ const poolConfig = {
     },
 };
 
+// MySQL 8.4 needs its RSA public key to check a password over plain TCP, and
+// mysql2 only fetches that key without TLS when asked to. Local development and
+// the tests opt in; a socket or TLS connection never needs it. Knex hands the
+// option to mysql2 as it is, but its own types do not list it, hence the spread.
+const publicKeyRetrieval = {
+    allowPublicKeyRetrieval:
+        process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true',
+};
+
 export const knex = Knex({
     client: 'mysql2',
     connection: process.env.MYSQL_SOCKET_PATH
@@ -105,6 +114,7 @@ export const knex = Knex({
         : {
               host: process.env.MYSQL_HOST,
               port: Number.parseInt(process.env.MYSQL_PORT!, 10),
+              ...publicKeyRetrieval,
               user: process.env.MYSQL_USER,
               password: process.env.MYSQL_PASSWORD,
               database: process.env.MYSQL_DATABASE,

@@ -19,6 +19,7 @@ describe('__JOB_NAME__', () => {
             connectionLimit: 10,
             host: 'localhost',
             port: 3308,
+            allowPublicKeyRetrieval: true,
             user: 'root',
             password: 'root',
             database: '__JOB_NAME__',

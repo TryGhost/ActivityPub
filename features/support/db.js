@@ -10,6 +10,8 @@ export function getClient() {
             connection: {
                 host: process.env.MYSQL_HOST,
                 port: Number.parseInt(process.env.MYSQL_PORT, 10),
+                allowPublicKeyRetrieval:
+                    process.env.MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true',
                 user: process.env.MYSQL_USER,
                 password: process.env.MYSQL_PASSWORD,
                 database: process.env.MYSQL_DATABASE,
