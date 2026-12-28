@@ -136,5 +136,20 @@
       ],
       allowedVersions: '<25',
     },
+
+    // Hold Hono on v4 until Fedify supports v5. @fedify/hono declares
+    // `hono: ^4.0.0` as its peer range, and pnpm only warns when a major
+    // steps outside it, so CI stays green on a pairing Fedify doesn't test.
+    // The adapter also reads `ctx.req.matchedRoutes`, which Hono 5 removed.
+    //
+    // Hono 4 gets security fixes until the end of April 2027. Lift this once
+    // `npm view @fedify/hono peerDependencies` includes Hono 5.
+    {
+      description: 'Hold Hono on v4 until @fedify/hono supports Hono 5',
+      matchPackageNames: [
+        'hono',
+      ],
+      allowedVersions: '<5',
+    },
   ],
 }
