@@ -10,15 +10,21 @@ function withoutWww(host: string) {
  *
  * The account's fediverse handle domain comes first (`example.com` for a site
  * on `www.example.com`, or a custom webfinger domain), then the site's own
- * host, so a site on `www.` still gets a handle if its root domain is taken
+ * host when it is a different domain
+ *
+ * A site on `www.` only gets its root domain, so the Bluesky handle matches
+ * the fediverse handle. If the root domain is taken, the publisher frees it
+ * rather than getting the `www.` host as a different handle
  */
 export function getDomainHandleCandidates(
     account: Pick<Account, 'apId' | 'webfingerHost'>,
 ): string[] {
-    const candidates = [
-        withoutWww(getAccountHandleHost(account)),
-        account.apId.hostname.toLowerCase(),
-    ];
+    const handleDomain = withoutWww(getAccountHandleHost(account));
+    const siteHost = account.apId.hostname.toLowerCase();
 
-    return [...new Set(candidates)];
+    if (withoutWww(siteHost) === handleDomain) {
+        return [handleDomain];
+    }
+
+    return [handleDomain, siteHost];
 }
