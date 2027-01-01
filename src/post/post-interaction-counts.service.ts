@@ -1,7 +1,7 @@
 import type { Logger } from '@logtape/logtape';
 
+import type { AsyncEvents } from '@/core/events';
 import { getError, isError } from '@/core/result';
-import type { PubSubEvents } from '@/events/pubsub';
 import type { KnexPostRepository } from '@/post/post.repository.knex';
 import {
     INTERACTION_COUNTS_NOT_FOUND,
@@ -14,7 +14,7 @@ export class PostInteractionCountsService {
         private readonly postService: PostService,
         private readonly postRepository: KnexPostRepository,
         private readonly logging: Logger,
-        private readonly commandBus: PubSubEvents,
+        private readonly commandBus: AsyncEvents,
     ) {}
 
     /**

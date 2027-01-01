@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LoginTicket, type TokenPayload } from 'google-auth-library';
 import { Hono } from 'hono';
 
-import { createPubSubPushAuthMiddleware } from './pubsub-push-auth';
+import { createPubSubPushAuthMiddleware } from './push-auth';
 
 type VerifyIdToken = NonNullable<
     Parameters<typeof createPubSubPushAuthMiddleware>[1]
