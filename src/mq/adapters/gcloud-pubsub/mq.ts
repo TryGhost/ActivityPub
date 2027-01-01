@@ -10,25 +10,9 @@ import * as Sentry from '@sentry/node';
 import type { Context } from 'hono';
 import { z } from 'zod';
 
-import type { AccountService } from '@/account/account.service';
-import { parseURL } from '@/core/url';
-import { analyzeError } from '@/mq/gcloud-pubsub-push/error-utils';
-
-/**
- * Message from Fedify
- */
-interface FedifyMessage {
-    id: string;
-    activity?: {
-        [key: string]: unknown;
-        type?: string;
-        object?: {
-            [key: string]: unknown;
-            type?: string;
-        };
-    };
-    [key: string]: unknown;
-}
+import type { MessageQueueAdapterDependencies } from '@/mq/adapter';
+import { analyzeError } from '@/mq/adapters/gcloud-pubsub/error-utils';
+import { type FedifyMessage, toLoggableMessage } from '@/mq/message';
 
 /**
  * Message from a Pub/Sub push subscription
@@ -49,28 +33,19 @@ interface Message {
 }
 
 /**
- * Remove sensitive data from a message before it is logged
- *
- * @param message Message to prepare
- */
-function toLoggableMessage(message: FedifyMessage) {
-    const { keys: _keys, ...loggableMessage } = message;
-
-    return loggableMessage;
-}
-
-/**
  * Message queue implementation using a GCloud Pub/Sub push subscription
  */
 export class GCloudPubSubPushMessageQueue implements MessageQueue {
     readonly nativeRetrial = true;
     private messageHandler?: (message: FedifyMessage) => Promise<void> | void;
-    private errorListener?: (error: Error) => void;
 
     constructor(
         private logger: Logger,
         private pubSubClient: PubSub,
-        private accountService: AccountService,
+        private dependencies: Pick<
+            MessageQueueAdapterDependencies,
+            'reportError' | 'recordPermanentDeliveryFailure'
+        >,
         private topic: string,
         private useRetryTopic = false,
         private retryTopic?: string,
@@ -137,107 +112,6 @@ export class GCloudPubSubPushMessageQueue implements MessageQueue {
 
             return;
         }
-
-        // Filter messages which send to an ActivityPub inbox
-        if (message.type === 'outbox' && typeof message.inbox === 'string') {
-            const inboxUrl = parseURL(message.inbox);
-
-            if (!inboxUrl) {
-                this.logger.error(
-                    `Message [FedifyID: ${message.id}] has an inbox URL that is not a valid URL: ${message.inbox}`,
-                    {
-                        fedifyId: message.id,
-                        mq_message: toLoggableMessage(message),
-                    },
-                );
-
-                return;
-            }
-
-            const activityTypeIsHandledByDomain =
-                message.activity?.type === 'Create' ||
-                message.activity?.type === 'Like' ||
-                message.activity?.type === 'Announce' ||
-                message.activity?.type === 'Delete' ||
-                message.activity?.type === 'Undo' ||
-                message.activity?.type === 'Update' ||
-                message.activity?.type === 'Move';
-
-            if (
-                activityTypeIsHandledByDomain &&
-                process.env.FORCE_INTERNAL_ACTIVITY_DELIVERY !== 'true'
-            ) {
-                // Don't bother doing a DB lookup if the pathname doesn't even match
-                if (inboxUrl.pathname.startsWith('/.ghost/activitypub')) {
-                    try {
-                        const shouldDeliver =
-                            await this.accountService.shouldDeliverActivity(
-                                inboxUrl,
-                            );
-
-                        if (!shouldDeliver) {
-                            this.logger.info(
-                                `Dropping message [FedifyID: ${message.id}] due to inbox URL being an internal account: ${inboxUrl.href}`,
-                                {
-                                    fedifyId: message.id,
-                                    mq_message: toLoggableMessage(message),
-                                },
-                            );
-
-                            return;
-                        }
-                    } catch (error) {
-                        this.logger.error(
-                            `Failed to get account for message [FedifyID: ${message.id}]: ${error}`,
-                            {
-                                fedifyId: message.id,
-                                error,
-                                mq_message: toLoggableMessage(message),
-                            },
-                        );
-
-                        this.errorListener?.(error as Error);
-                    }
-                }
-            }
-
-            // If the message is an outgoing message, and the account (resolved from the inbox URL) has an active delivery backoff, do not enqueue it
-            try {
-                const activeBackoff =
-                    await this.accountService.getActiveDeliveryBackoff(
-                        inboxUrl,
-                    );
-
-                if (activeBackoff) {
-                    this.logger.warn(
-                        `Dropping message [FedifyID: ${message.id}] due to active delivery backoff for inbox: ${inboxUrl.href}. Backoff until: ${activeBackoff.backoffUntil.toISOString()}, Backoff seconds: ${activeBackoff.backoffSeconds}`,
-                        {
-                            fedifyId: message.id,
-                            inboxUrl: inboxUrl.href,
-                            backoffUntil:
-                                activeBackoff.backoffUntil.toISOString(),
-                            backoffSeconds: activeBackoff.backoffSeconds,
-                            mq_message: toLoggableMessage(message),
-                        },
-                    );
-                    return;
-                }
-            } catch (error) {
-                this.logger.error(
-                    `Failed to check backoff for message [FedifyID: ${message.id}]: ${error}`,
-                    {
-                        fedifyId: message.id,
-                        error,
-                        mq_message: toLoggableMessage(message),
-                    },
-                );
-
-                this.errorListener?.(error as Error);
-
-                // Continue with enqueuing if we can't check the backoff
-            }
-        }
-
         try {
             const messageId = await this.pubSubClient
                 .topic(this.topic)
@@ -266,7 +140,7 @@ export class GCloudPubSubPushMessageQueue implements MessageQueue {
                 },
             );
 
-            this.errorListener?.(error as Error);
+            this.dependencies.reportError(error as Error);
         }
     }
 
@@ -333,8 +207,6 @@ export class GCloudPubSubPushMessageQueue implements MessageQueue {
         try {
             await this.messageHandler(message.data);
 
-            await this.handleSuccess(message.data);
-
             this.logger.debug(
                 `Acknowledged message [FedifyID: ${fedifyId}, PubSubID: ${message.id}]`,
                 { fedifyId, pubSubId: message.id },
@@ -366,7 +238,7 @@ export class GCloudPubSubPushMessageQueue implements MessageQueue {
             const errorAnalysis = analyzeError(error as Error);
 
             if (errorAnalysis.isReportable) {
-                this.errorListener?.(error as Error);
+                this.dependencies.reportError(error as Error);
             }
 
             if (
@@ -415,7 +287,7 @@ export class GCloudPubSubPushMessageQueue implements MessageQueue {
                 }
             } else if (deliveryAttemptCount >= this.maxDeliveryAttempts) {
                 if (!errorAnalysis.isReportable) {
-                    await this.handlePermanentFailure(
+                    await this.dependencies.recordPermanentDeliveryFailure(
                         message.data,
                         error as Error,
                     );
@@ -432,7 +304,10 @@ export class GCloudPubSubPushMessageQueue implements MessageQueue {
                     },
                 );
             } else if (shouldRetryUsingTopic && !errorAnalysis.isRetryable) {
-                await this.handlePermanentFailure(message.data, error as Error);
+                await this.dependencies.recordPermanentDeliveryFailure(
+                    message.data,
+                    error as Error,
+                );
 
                 this.logger.warn(
                     `Not retrying permanent failure [FedifyID: ${fedifyId}, PubSubID: ${message.id}]`,
@@ -447,83 +322,6 @@ export class GCloudPubSubPushMessageQueue implements MessageQueue {
             } else {
                 throw error;
             }
-        }
-    }
-
-    /**
-     * Register an error listener
-     *
-     * @param listener Error listener
-     */
-    registerErrorListener(listener: (error: Error) => void): void {
-        this.errorListener = listener;
-    }
-
-    private async handlePermanentFailure(
-        message: FedifyMessage,
-        error: Error,
-    ): Promise<void> {
-        if (message.type !== 'outbox') {
-            return;
-        }
-
-        if (typeof message.inbox !== 'string') {
-            return;
-        }
-
-        this.logger.info(
-            'Recording delivery failure [FedifyID: {fedifyId}]: {error}',
-            {
-                fedifyId: message.id,
-                error,
-                mq_message: toLoggableMessage(message),
-            },
-        );
-        try {
-            const inboxUrl = new URL(message.inbox);
-
-            await this.accountService.recordDeliveryFailure(
-                inboxUrl,
-                error.message,
-            );
-        } catch (error) {
-            this.logger.error(
-                'Failed to record delivery failure [FedifyID: {fedifyId}]: {error}',
-                {
-                    fedifyId: message.id,
-                    error,
-                    mq_message: toLoggableMessage(message),
-                },
-            );
-
-            this.errorListener?.(error as Error);
-        }
-    }
-
-    private async handleSuccess(message: FedifyMessage): Promise<void> {
-        if (message.type !== 'outbox') {
-            return;
-        }
-
-        if (typeof message.inbox !== 'string') {
-            return;
-        }
-
-        try {
-            const inboxUrl = new URL(message.inbox);
-
-            await this.accountService.clearDeliveryFailure(inboxUrl);
-        } catch (error) {
-            this.logger.error(
-                `Failed to clear delivery failure [FedifyID: ${message.id}]: ${error}`,
-                {
-                    fedifyId: message.id,
-                    error,
-                    mq_message: toLoggableMessage(message),
-                },
-            );
-
-            this.errorListener?.(error as Error);
         }
     }
 }
@@ -548,9 +346,7 @@ const IncomingPushMessageSchema = z.object({
  *
  * @example
  * ```
- * import { createPushMessageHandler, createMessageQueue } from '@/mq/gcloud-pubsub-push';
- *
- * const queue = await createMessageQueue(...);
+ * const queue = new GCloudPubSubPushMessageQueue(...);
  *
  * app.post('/mq', createPushMessageHandler(queue, logging));
  * ```

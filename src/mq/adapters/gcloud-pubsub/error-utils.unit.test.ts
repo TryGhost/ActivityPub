@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FetchError } from '@fedify/vocab-runtime';
 
-import { analyzeError } from '@/mq/gcloud-pubsub-push/error-utils';
+import { analyzeError } from '@/mq/adapters/gcloud-pubsub/error-utils';
 
 describe('analyzeError', () => {
     it('should handle non Fedify delivery errors as application errors', () => {
