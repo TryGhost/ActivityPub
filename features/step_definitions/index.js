@@ -10,7 +10,9 @@ import { getWebhookSecret } from '../support/fixtures.js';
 import { getFixtureKey, serveJwks } from '../support/jwks.js';
 import { fetchActivityPub } from '../support/request.js';
 import {
+    getExternalWiremock,
     getGhostWiremock,
+    RELAY_INBOX_PATH,
     reset as resetWiremock,
 } from '../support/wiremock.js';
 
@@ -25,6 +27,16 @@ BeforeAll(async function setupWiremock() {
 
     await Promise.all([
         serveJwks([await getFixtureKey()]),
+        // Public posts go to the relay in every scenario
+        getExternalWiremock().register(
+            {
+                method: 'POST',
+                endpoint: RELAY_INBOX_PATH,
+            },
+            {
+                status: 202,
+            },
+        ),
         ghostActivityPub.register(
             {
                 method: 'GET',
