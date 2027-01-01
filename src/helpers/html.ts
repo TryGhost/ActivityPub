@@ -2,6 +2,25 @@ import { htmlToText } from 'html-to-text';
 import doSanitizeHtml from 'sanitize-html';
 
 const PIXEL_SIZE = /^\d{1,3}px$/;
+const ALLOWED_SCRIPT_HOSTS = ['platform.twitter.com', 'platform.x.com'];
+
+export function canonicalScriptSrc(
+    src: string | undefined,
+    allowedHosts: readonly string[],
+): string | undefined {
+    const url = src ? URL.parse(src) : null;
+    if (
+        url?.protocol !== 'https:' ||
+        url.port ||
+        url.username ||
+        url.password ||
+        !allowedHosts.includes(url.hostname)
+    ) {
+        return undefined;
+    }
+
+    return url.href;
+}
 
 /**
  * Sanitizes post content for storage. The result is only safe to render in an
@@ -278,7 +297,23 @@ function sanitizePostHtml(content: string, strict: boolean): string {
                 'loop',
             ],
         },
-        allowedScriptHostnames: ['platform.twitter.com', 'platform.x.com'],
+        transformTags: {
+            script: (tagName, attribs) => {
+                const src = canonicalScriptSrc(
+                    attribs.src,
+                    ALLOWED_SCRIPT_HOSTS,
+                );
+                return {
+                    tagName,
+                    attribs: src ? { ...attribs, src } : {},
+                    // The sanitizer writes script text verbatim unless it is replaced.
+                    text: '',
+                };
+            },
+        },
+        exclusiveFilter: (frame) =>
+            frame.tag === 'script' && !frame.attribs.src,
+        allowedScriptHostnames: ALLOWED_SCRIPT_HOSTS,
         allowVulnerableTags: true,
     });
 }
